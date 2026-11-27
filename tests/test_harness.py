@@ -37,3 +37,15 @@ def test_prepare_disk_adds_free_space(tmp_path):
 def test_negative_timeout_scales_with_vm_timeout():
     v = vm_mod.VM(None, Path("/dev/null"), timeout=1500)
     assert vm_mod.must_not_boot_timeout(v) >= 1500
+
+
+def test_settle_step_cannot_hang(tmp_path):
+    """On hosts whose boot never 'finishes' (e.g. CI runners), the settle step must not block run()."""
+    fake = tmp_path / "systemctl"
+    fake.write_text("#!/bin/sh\nsleep 1000\n")
+    fake.chmod(0o755)
+    env = dict(os.environ, PS1="root@test:~# ", TERM="dumb", PATH=f"{tmp_path}:{os.environ['PATH']}")
+    child = pexpect.spawn("sh", ["-i"], env=env, encoding="utf-8", timeout=20)
+    v = vm_mod.VM(child, Path("/dev/null"), timeout=20)
+    code, out = v.run("echo kept")
+    assert (code, out.strip()) == (0, "kept")

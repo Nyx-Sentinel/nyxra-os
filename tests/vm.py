@@ -83,7 +83,8 @@ class VM:
         self.wait_for(PROMPT, 60)
         self._shell_ready = True
         # Quiet the shared serial console and let boot settle before tests read output.
-        self.run("dmesg -n 1 2>/dev/null; systemctl is-system-running --wait >/dev/null 2>&1", check=False)
+        settle = max(self.timeout // 2, 5)  # bounded: some hosts never report a finished boot
+        self.run(f"dmesg -n 1 2>/dev/null; timeout {settle} systemctl is-system-running --wait >/dev/null 2>&1", check=False)
 
     def run(self, cmd: str, check: bool = True) -> tuple[int, str]:
         if not self._shell_ready:
