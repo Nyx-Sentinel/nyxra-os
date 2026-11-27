@@ -39,7 +39,7 @@ def test_build_requires_keys(tmp_path):
 
 
 def test_check_keys_passes_when_present(tmp_path):
-    for name in ("db.key", "db.crt", "verity.key", "verity.crt", "pcr.key"):
+    for name in ("db.key", "db.crt", "verity.key", "verity.crt", "pcr.key", "pcr.crt"):
         (tmp_path / name).write_text("x")
     r = subprocess.run([str(REPO / "tools/check-keys.sh"), str(tmp_path)],
                        capture_output=True, text=True)
@@ -56,3 +56,19 @@ def test_harness_kvm_when_available(monkeypatch):
     monkeypatch.setattr(vm_mod, "kvm_usable", lambda: True)
     args, timeout = vm_mod.qemu_args(Path("x.raw"), Path("vars.fd"), secure_boot=True, tpm_sock=None)
     assert "kvm" in " ".join(args) and timeout == 300
+
+
+def test_check_keys_requires_pcr_certificate(tmp_path):
+    for name in ("db.key", "db.crt", "verity.key", "verity.crt", "pcr.key"):
+        (tmp_path / name).write_text("x")
+    r = subprocess.run([str(REPO / "tools/check-keys.sh"), str(tmp_path)], capture_output=True, text=True)
+    assert r.returncode != 0 and "pcr.crt" in r.stderr
+
+
+def test_each_signing_key_has_certificate():
+    """mkosi refuses SignExpectedPcr/SecureBoot/Verity keys without a matching certificate."""
+    conf = (REPO / "mkosi.conf").read_text()
+    settings = dict(l.split("=", 1) for l in conf.splitlines() if "=" in l and not l.startswith("#"))
+    for prefix in ("SecureBoot", "Verity", "SignExpectedPcr"):
+        assert f"{prefix}Key" in settings, prefix
+        assert f"{prefix}Certificate" in settings, f"{prefix}Key= has no {prefix}Certificate="

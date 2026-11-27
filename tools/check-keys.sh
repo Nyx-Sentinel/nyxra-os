@@ -2,7 +2,7 @@
 # Refuse to build without signing keys. Usage: tools/check-keys.sh [keydir]
 dir="${1:-keys}"
 missing=""
-for f in db.key db.crt verity.key verity.crt pcr.key; do
+for f in db.key db.crt verity.key verity.crt pcr.key pcr.crt; do
     [ -s "$dir/$f" ] || missing="$missing $f"
 done
 if [ -n "$missing" ]; then

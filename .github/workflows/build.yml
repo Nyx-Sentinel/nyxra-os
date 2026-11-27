@@ -80,6 +80,7 @@ jobs:
           NYXRA_VERITY_KEY: ${{ secrets.NYXRA_VERITY_KEY }}
           NYXRA_VERITY_CRT: ${{ secrets.NYXRA_VERITY_CRT }}
           NYXRA_PCR_KEY: ${{ secrets.NYXRA_PCR_KEY }}
+          NYXRA_PCR_CRT: ${{ secrets.NYXRA_PCR_CRT }}
         run: tools/ci-keys.sh
 
       - name: Build release image
