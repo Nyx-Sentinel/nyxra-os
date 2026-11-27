@@ -72,3 +72,11 @@ def test_each_signing_key_has_certificate():
     for prefix in ("SecureBoot", "Verity", "SignExpectedPcr"):
         assert f"{prefix}Key" in settings, prefix
         assert f"{prefix}Certificate" in settings, f"{prefix}Key= has no {prefix}Certificate="
+
+
+def test_uki_is_built_locally_and_signed_with_our_key():
+    """mkosi: 'yes'/'signed' means a prebuilt distro-signed UKI (Debian ships none);
+    'unsigned' builds the UKI locally, then SecureBoot= signs it with keys/db.key."""
+    conf = (REPO / "mkosi.conf").read_text()
+    assert "UnifiedKernelImages=unsigned" in conf
+    assert "SecureBoot=yes" in conf
