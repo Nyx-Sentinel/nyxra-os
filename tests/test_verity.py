@@ -1,4 +1,6 @@
 """Task 3: /usr is a read-only erofs protected by signed dm-verity; tampering stops the boot."""
+import re
+
 from imgtools import corrupt_partition, partition_extent
 from vm import boot, reached_shell
 
@@ -25,8 +27,9 @@ def test_usrhash_in_cmdline(vm):
 
 
 def test_etc_populated_from_factory(vm):
-    _, out = vm.run("test -s /etc/passwd && grep -c '^root:' /etc/passwd")
-    assert out.strip() == "1"
+    # Files only the factory copy provides (sysusers/PID 1 create passwd and machine-id themselves).
+    _, out = vm.run("test -s /etc/pam.d/login && cat /etc/hostname")
+    assert out.strip() == "nyxra"
 
 
 def test_image_has_signed_verity_partitions(test_image):
@@ -37,5 +40,5 @@ def test_image_has_signed_verity_partitions(test_image):
 def test_tampered_usr_does_not_boot(test_image, tmp_path):
     bad = corrupt_partition(test_image, "usr-x86-64", tmp_path / "bad.raw", offset=0, length=4096)
     with boot(bad) as v:
-        assert not reached_shell(v, timeout=300)
-        assert "verity" in v.console_log.lower()
+        assert not reached_shell(v)
+        assert re.search(r"verity.*corrupt", v.console_log, re.I | re.S)

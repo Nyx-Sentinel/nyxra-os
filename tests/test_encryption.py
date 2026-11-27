@@ -1,5 +1,6 @@
 """Task 4: first boot creates a LUKS2 root bound to the TPM2 via a signed PCR 11 policy."""
 import json
+import re
 
 from vm import boot, reached_shell
 
@@ -33,5 +34,8 @@ def test_root_persists_across_reboot(fresh_vm):
 
 def test_no_tpm_refuses_unencrypted_root(test_image):
     with boot(test_image, tpm=False) as v:
-        assert not reached_shell(v, timeout=300)
-        assert "tpm2" in v.console_log.lower()
+        assert not reached_shell(v)
+        log = v.console_log
+        # repart must have failed and the boot must be stuck without a root — not merely slow.
+        assert re.search(r"failed.*repartition", log, re.I), "systemd-repart did not fail visibly"
+        assert re.search(r"timed out waiting for device|emergency mode|root account is locked", log, re.I)

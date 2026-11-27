@@ -22,6 +22,9 @@ KVM_TIMEOUT = 300
 TCG_TIMEOUT = 1500
 LOGIN_PROMPT = r"root@[^\r\n]*[#$] "
 PROMPT = "__NYXRA__# "
+# Written split in the setup line so its echo can never match PROMPT.
+PROMPT_SETUP = "__NYX''RA__# "
+EXTRA_DISK_BYTES = 8 * 2**30  # free space for the first-boot encrypted root
 
 
 class BootTimeout(AssertionError):
@@ -76,9 +79,11 @@ class VM:
 
     def _enter_shell(self, timeout: int | None = None) -> None:
         self.wait_for(LOGIN_PROMPT, timeout)
-        self.child.sendline(f"stty -echo cols 500; export PS1='{PROMPT}'; export SYSTEMD_PAGER= SYSTEMD_COLORS=0 TERM=dumb")
+        self.child.sendline(f"stty -echo cols 500; export PS1='{PROMPT_SETUP}'; export SYSTEMD_PAGER= SYSTEMD_COLORS=0 TERM=dumb")
         self.wait_for(PROMPT, 60)
         self._shell_ready = True
+        # Quiet the shared serial console and let boot settle before tests read output.
+        self.run("dmesg -n 1 2>/dev/null; systemctl is-system-running --wait >/dev/null 2>&1", check=False)
 
     def run(self, cmd: str, check: bool = True) -> tuple[int, str]:
         if not self._shell_ready:
@@ -119,9 +124,22 @@ class _Log:
         return "".join(self.parts)
 
 
-def reached_shell(vm: VM, timeout: int) -> bool:
+def must_not_boot_timeout(vm: VM) -> int:
+    """How long a "must not boot" test waits: at least as long as a good boot may take on this host."""
+    return vm.timeout
+
+
+def prepare_disk(image: Path, dest: Path) -> Path:
+    """Sparse copy of the image, grown so first boot has room to create the root partition."""
+    subprocess.run(["cp", "--sparse=always", str(image), str(dest)], check=True)
+    with dest.open("r+b") as f:
+        f.truncate(image.stat().st_size + EXTRA_DISK_BYTES)
+    return dest
+
+
+def reached_shell(vm: VM, timeout: int | None = None) -> bool:
     try:
-        vm._enter_shell(timeout)
+        vm._enter_shell(timeout or must_not_boot_timeout(vm))
         return True
     except BootTimeout:
         return False
@@ -133,9 +151,9 @@ def boot(image: Path, *, secure_boot: bool = True, tpm: bool = True, timeout: in
     tmp = Path(tempfile.mkdtemp(prefix="nyxra-vm-"))
     swtpm = None
     child = None
+    log = None
     try:
-        disk = tmp / "disk.raw"
-        subprocess.run(["cp", "--sparse=always", str(image), str(disk)], check=True)
+        disk = prepare_disk(image, tmp / "disk.raw")
         vars_fd = tmp / "vars.fd"
         shutil.copyfile(OVMF_VARS_EMPTY, vars_fd)
         tpm_sock = None
@@ -158,6 +176,8 @@ def boot(image: Path, *, secure_boot: bool = True, tpm: bool = True, timeout: in
     finally:
         if child is not None:
             child.terminate(force=True)
+        if log is not None:
+            log.fh.close()
         if swtpm is not None:
             swtpm.terminate()
             swtpm.wait(timeout=10)
