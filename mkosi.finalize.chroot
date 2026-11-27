@@ -1,0 +1,7 @@
+#!/bin/sh
+# Ship /etc as factory defaults inside /usr: the image only carries /usr, and
+# systemd-tmpfiles copies these into the (empty) root's /etc on boot.
+set -eu
+rm -rf /usr/share/factory/etc
+mkdir -p /usr/share/factory
+cp -a /etc /usr/share/factory/etc
