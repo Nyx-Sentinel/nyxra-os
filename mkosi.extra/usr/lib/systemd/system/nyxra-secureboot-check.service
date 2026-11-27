@@ -1,0 +1,13 @@
+[Unit]
+Description=Nyxra: warn if Secure Boot is disabled
+ConditionPathIsDirectory=/sys/firmware/efi
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/nyxra/secureboot-check
+StandardOutput=journal+console
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
