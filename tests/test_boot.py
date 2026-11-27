@@ -1,0 +1,58 @@
+"""Task 1: the image boots, is branded from mkosi.env, and builds refuse to run without keys."""
+import subprocess
+from pathlib import Path
+
+import vm as vm_mod
+
+REPO = Path(__file__).resolve().parent.parent
+
+
+def read_env(path: Path) -> dict[str, str]:
+    env = {}
+    for line in path.read_text().splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            k, v = line.split("=", 1)
+            env[k] = v.strip('"')
+    return env
+
+
+def test_boots_to_shell(vm):
+    _, out = vm.run("systemctl is-system-running --wait", check=False)
+    assert out.strip().splitlines()[-1] in ("running", "degraded")
+
+
+def test_os_release_branding(vm):
+    _, out = vm.run(". /usr/lib/os-release; echo $ID:$NAME:$VERSION_ID")
+    assert out.strip() == "nyxra:Nyxra OS:0.1"
+
+
+def test_imageid_matches_branding():
+    env = read_env(REPO / "mkosi.env")
+    assert f"ImageId={env['NYXRA_ID']}" in (REPO / "mkosi.conf").read_text()
+
+
+def test_build_requires_keys(tmp_path):
+    r = subprocess.run([str(REPO / "tools/check-keys.sh"), str(tmp_path)],
+                       capture_output=True, text=True)
+    assert r.returncode != 0 and "make keys" in r.stderr
+
+
+def test_check_keys_passes_when_present(tmp_path):
+    for name in ("db.key", "db.crt", "verity.key", "verity.crt", "pcr.key"):
+        (tmp_path / name).write_text("x")
+    r = subprocess.run([str(REPO / "tools/check-keys.sh"), str(tmp_path)],
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+
+
+def test_harness_tcg_fallback(monkeypatch):
+    monkeypatch.setattr(vm_mod, "kvm_usable", lambda: False)
+    args, timeout = vm_mod.qemu_args(Path("x.raw"), Path("vars.fd"), secure_boot=True, tpm_sock=None)
+    assert "tcg" in " ".join(args) and timeout == 1500
+
+
+def test_harness_kvm_when_available(monkeypatch):
+    monkeypatch.setattr(vm_mod, "kvm_usable", lambda: True)
+    args, timeout = vm_mod.qemu_args(Path("x.raw"), Path("vars.fd"), secure_boot=True, tpm_sock=None)
+    assert "kvm" in " ".join(args) and timeout == 300

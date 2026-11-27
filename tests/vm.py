@@ -1,0 +1,165 @@
+"""Boot Nyxra images in QEMU (OVMF Secure Boot firmware + swtpm) and drive them over the serial console."""
+from __future__ import annotations
+
+import contextlib
+import os
+import shutil
+import subprocess
+import tempfile
+import time
+import uuid
+from pathlib import Path
+from typing import Iterator
+
+import pexpect
+
+OVMF_DIR = Path(os.environ.get("NYXRA_OVMF_DIR", "/usr/share/OVMF"))
+OVMF_CODE_SECBOOT = OVMF_DIR / "OVMF_CODE_4M.secboot.fd"
+OVMF_CODE_PLAIN = OVMF_DIR / "OVMF_CODE_4M.fd"
+OVMF_VARS_EMPTY = OVMF_DIR / "OVMF_VARS_4M.fd"
+
+KVM_TIMEOUT = 300
+TCG_TIMEOUT = 1500
+LOGIN_PROMPT = r"root@[^\r\n]*[#$] "
+PROMPT = "__NYXRA__# "
+
+
+class BootTimeout(AssertionError):
+    pass
+
+
+def kvm_usable() -> bool:
+    return os.access("/dev/kvm", os.R_OK | os.W_OK)
+
+
+def qemu_args(image: Path, vars_fd: Path, *, secure_boot: bool, tpm_sock: Path | None) -> tuple[list[str], int]:
+    kvm = kvm_usable()
+    code = OVMF_CODE_SECBOOT if secure_boot else OVMF_CODE_PLAIN
+    args = [
+        "qemu-system-x86_64",
+        "-machine", f"q35,smm=on,accel={'kvm' if kvm else 'tcg'}",
+        "-cpu", "host" if kvm else "max",
+        "-m", "2048", "-smp", "2",
+        "-nographic", "-nodefaults",
+        "-serial", "stdio",
+        "-global", "driver=cfi.pflash01,property=secure,value=on",
+        "-drive", f"if=pflash,format=raw,unit=0,readonly=on,file={code}",
+        "-drive", f"if=pflash,format=raw,unit=1,file={vars_fd}",
+        "-drive", f"if=virtio,format=raw,file={image}",
+        "-device", "virtio-rng-pci",
+    ]
+    if tpm_sock is not None:
+        args += [
+            "-chardev", f"socket,id=chrtpm,path={tpm_sock}",
+            "-tpmdev", "emulator,id=tpm0,chardev=chrtpm",
+            "-device", "tpm-tis,tpmdev=tpm0",
+        ]
+    return args, KVM_TIMEOUT if kvm else TCG_TIMEOUT
+
+
+class VM:
+    def __init__(self, child: pexpect.spawn, image: Path, timeout: int):
+        self.child = child
+        self.image = image
+        self.timeout = timeout
+        self._shell_ready = False
+
+    @property
+    def console_log(self) -> str:
+        return self.child.logfile_read.getvalue() if self.child.logfile_read else ""
+
+    def wait_for(self, pattern: str, timeout: int | None = None) -> None:
+        try:
+            self.child.expect(pattern, timeout=timeout or self.timeout)
+        except (pexpect.TIMEOUT, pexpect.EOF) as e:
+            raise BootTimeout(f"did not see {pattern!r}; last console output:\n{self.console_log[-4096:]}") from e
+
+    def _enter_shell(self, timeout: int | None = None) -> None:
+        self.wait_for(LOGIN_PROMPT, timeout)
+        self.child.sendline(f"stty -echo cols 500; export PS1='{PROMPT}'; export SYSTEMD_PAGER= SYSTEMD_COLORS=0 TERM=dumb")
+        self.wait_for(PROMPT, 60)
+        self._shell_ready = True
+
+    def run(self, cmd: str, check: bool = True) -> tuple[int, str]:
+        if not self._shell_ready:
+            self._enter_shell()
+        marker = f"__RC_{uuid.uuid4().hex[:8]}__"
+        self.child.sendline(f"{cmd} 2>&1; echo {marker}$?")
+        self.wait_for(rf"{marker}(\d+)\r?\n", self.timeout)
+        code = int(self.child.match.group(1))
+        out = self.child.before.replace("\r", "")
+        self.wait_for(PROMPT, 60)
+        if check and code != 0:
+            raise AssertionError(f"command failed ({code}): {cmd}\n{out}")
+        return code, out
+
+    def reboot(self) -> None:
+        if not self._shell_ready:
+            self._enter_shell()
+        self._shell_ready = False
+        self.child.sendline("systemctl reboot")
+        self._enter_shell()
+
+
+class _Log:
+    """Collects console output (pexpect logfile_read) while keeping it inspectable."""
+
+    def __init__(self, path: Path):
+        self.parts: list[str] = []
+        self.fh = path.open("w")
+
+    def write(self, s: str) -> None:
+        self.parts.append(s)
+        self.fh.write(s)
+
+    def flush(self) -> None:
+        self.fh.flush()
+
+    def getvalue(self) -> str:
+        return "".join(self.parts)
+
+
+def reached_shell(vm: VM, timeout: int) -> bool:
+    try:
+        vm._enter_shell(timeout)
+        return True
+    except BootTimeout:
+        return False
+
+
+@contextlib.contextmanager
+def boot(image: Path, *, secure_boot: bool = True, tpm: bool = True, timeout: int | None = None,
+         log_dir: Path | None = None) -> Iterator[VM]:
+    tmp = Path(tempfile.mkdtemp(prefix="nyxra-vm-"))
+    swtpm = None
+    child = None
+    try:
+        disk = tmp / "disk.raw"
+        subprocess.run(["cp", "--sparse=always", str(image), str(disk)], check=True)
+        vars_fd = tmp / "vars.fd"
+        shutil.copyfile(OVMF_VARS_EMPTY, vars_fd)
+        tpm_sock = None
+        if tpm:
+            (tmp / "tpm").mkdir()
+            tpm_sock = tmp / "swtpm.sock"
+            swtpm = subprocess.Popen(["swtpm", "socket", "--tpm2", "--tpmstate", f"dir={tmp / 'tpm'}",
+                                      "--ctrl", f"type=unixio,path={tpm_sock}"])
+            for _ in range(50):
+                if tpm_sock.exists():
+                    break
+                time.sleep(0.1)
+        args, default_timeout = qemu_args(disk, vars_fd, secure_boot=secure_boot, tpm_sock=tpm_sock)
+        log_dir = log_dir or (Path(os.environ["NYXRA_LOG_DIR"]) if os.environ.get("NYXRA_LOG_DIR") else tmp)
+        log = _Log(log_dir / f"console-{tmp.name}.log")
+        child = pexpect.spawn(args[0], args[1:], encoding="utf-8", codec_errors="replace", maxread=65536)
+        child.logfile_read = log
+        child.delayafter = 0
+        yield VM(child, disk, timeout or default_timeout)
+    finally:
+        if child is not None:
+            child.terminate(force=True)
+        if swtpm is not None:
+            swtpm.terminate()
+            swtpm.wait(timeout=10)
+        if os.environ.get("NYXRA_KEEP_VM") is None:
+            shutil.rmtree(tmp, ignore_errors=True)

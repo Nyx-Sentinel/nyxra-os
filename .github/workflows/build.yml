@@ -1,0 +1,96 @@
+name: build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Enable KVM and user namespaces
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Install dependencies
+        run: |
+          tools/install-deps.sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Signing keys (throwaway for tests)
+        run: make keys
+
+      - name: Quick checks (no VM)
+        run: python3 -m pytest tests/ -v -m "not vm"
+
+      - name: Build test image
+        run: make build-test
+
+      - name: Boot tests
+        env:
+          NYXRA_LOG_DIR: ${{ runner.temp }}/console-logs
+        run: |
+          mkdir -p "$NYXRA_LOG_DIR"
+          python3 -m pytest tests/ -v --junitxml=report.xml
+
+      - name: Upload test report and console logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-report
+          path: |
+            report.xml
+            ${{ runner.temp }}/console-logs/
+          if-no-files-found: ignore
+
+  release-image:
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Enable user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Install dependencies
+        run: |
+          tools/install-deps.sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Signing keys
+        env:
+          NYXRA_DB_KEY: ${{ secrets.NYXRA_DB_KEY }}
+          NYXRA_DB_CRT: ${{ secrets.NYXRA_DB_CRT }}
+          NYXRA_VERITY_KEY: ${{ secrets.NYXRA_VERITY_KEY }}
+          NYXRA_VERITY_CRT: ${{ secrets.NYXRA_VERITY_CRT }}
+          NYXRA_PCR_KEY: ${{ secrets.NYXRA_PCR_KEY }}
+        run: tools/ci-keys.sh
+
+      - name: Build release image
+        if: env.NYXRA_RELEASE_KEYS == '1'
+        run: make build
+
+      - name: Upload release image
+        if: env.NYXRA_RELEASE_KEYS == '1'
+        uses: actions/upload-artifact@v4
+        with:
+          name: nyxra-image
+          path: |
+            mkosi.output/nyxra.raw
+            mkosi.output/nyxra.SHA256SUMS
