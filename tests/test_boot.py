@@ -83,8 +83,12 @@ def test_uki_is_built_locally_and_signed_with_our_key():
 
 
 def _cmdline(path: Path) -> list[str]:
+    """Kernel command-line words from a config file (for the test profile: plus its per-arch drop-ins)."""
+    paths = [path]
+    if path.parent.name == "test":
+        paths += sorted((REPO / "mkosi.conf.d").glob("20-test-console-*.conf"))
     words = []
-    for line in path.read_text().splitlines():
+    for line in (l for p in paths for l in p.read_text().splitlines()):
         if line.startswith("KernelCommandLine="):
             words += line.split("=", 1)[1].split()
     return words
