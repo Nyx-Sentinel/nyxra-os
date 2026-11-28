@@ -28,8 +28,10 @@ Always use the `.vmdk` and `.der` from the **same** download: each build has its
 5. **Processors & Memory:** at least 2 cores and 4096 MB.
 6. **Encryption:** turn it on and choose **Only the files needed to support a TPM**. Set a password.
 7. **Add Device… → Trusted Platform Module → Add**.
-8. **Advanced** (under *Other*): check **Enable UEFI Secure Boot**.
-9. Close the settings window.
+8. **Hard Disk (NVMe)** → **Advanced options** → **Bus type: NVMe**. Nyxra's startup system has
+   drivers for NVMe and SATA, not for Fusion's SCSI controllers.
+9. **Advanced** (under *Other*): check **Enable UEFI Secure Boot**.
+10. Close the settings window.
 
 **Do not start the VM yet.** If it starts before the key is imported, its Secure Boot store is
 created without Nyxra's key and you'll have to recreate the VM.
@@ -66,9 +68,12 @@ poweroff                                   # shuts the VM down
 
 ## Troubleshooting
 
-- **"NYXRA WARNING: Secure Boot is disabled"** at login: the key wasn't imported before the
-  first start, or the `.der` came from a different download. Delete the VM and repeat sections 2–3.
+- **The first boot shows a black screen for a minute or more:** Fusion checks the signed boot
+  files first. Give it up to 3 minutes.
+- **`bootctl status` says Secure Boot is disabled** (or `journalctl -u nyxra-secureboot-check`
+  shows "NYXRA WARNING"): the key wasn't imported before the first start, or the `.der` came
+  from a different download. Delete the VM and repeat sections 2–3.
 - **The VM shows a firmware error and won't boot:** check the two `.vmx` lines and that the
   `.der` file sits inside the `.vmwarevm` package.
-- **It boots to an emergency shell:** the TPM device is missing (step 2.7). Nyxra refuses to
+- **It boots to an emergency shell:** the TPM device is missing (step 2.7) or the disk isn't on NVMe (step 2.8). Nyxra refuses to
   create an unencrypted disk without one.

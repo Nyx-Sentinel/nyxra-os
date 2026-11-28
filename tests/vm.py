@@ -62,7 +62,8 @@ def qemu_args(image: Path, vars_fd: Path, *, secure_boot: bool, tpm_sock: Path |
         args = [
             "qemu-system-aarch64",
             "-machine", f"virt,accel={'kvm' if kvm else 'tcg'}",
-            "-cpu", "host" if kvm else "max",
+            # pauth-impdef: QEMU's fast pointer-authentication algorithm (QARMA5 is much slower under TCG).
+            "-cpu", "host" if kvm else "max,pauth-impdef=on",
         ]
         tpm_device = "tpm-tis-device"
     else:

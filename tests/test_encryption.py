@@ -29,6 +29,7 @@ def test_root_not_volatile(vm):
     assert out.strip() == "ext4"
 
 
+@pytest.mark.core
 def test_root_persists_across_reboot(fresh_vm):
     fresh_vm.run("echo kept > /var/nyxra-persist && sync")
     fresh_vm.reboot()

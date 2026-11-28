@@ -42,7 +42,9 @@ def test_power_commands_available():
 def test_test_console_per_arch():
     x86, arm = read("mkosi.conf.d/20-test-console-x86-64.conf"), read("mkosi.conf.d/20-test-console-arm64.conf")
     assert "Profiles=test" in x86 and "Architecture=x86-64" in x86 and "console=ttyS0" in x86
-    assert "Profiles=test" in arm and "Architecture=arm64" in arm and "console=ttyAMA0" in arm
+    assert "Profiles=test" in arm and "Architecture=arm64" in arm
+    # Fusion has no PL011: tty0 keeps messages on screen; ttyAMA0 last stays /dev/console for the harness.
+    assert "console=tty0 console=ttyAMA0" in arm
     assert "console=" not in read("mkosi.profiles/test/mkosi.conf")
 
 
@@ -100,7 +102,8 @@ def test_core_marker_selects_the_core_set():
     names = collect("-m", "core")
     assert {"test_boots_to_shell", "test_verity_verified", "test_root_is_luks2_with_tpm2_token"} <= names
     assert "test_tampered_usr_does_not_boot" not in names
-    assert len(names) == 11, sorted(names)
+    assert "test_root_persists_across_reboot" in names  # second boot: unlock via the signed TPM policy
+    assert len(names) == 12, sorted(names)
 
 
 def test_test_image_follows_arch(monkeypatch):

@@ -19,13 +19,21 @@ if [ -z "$img" ]; then
 fi
 [ -f "$img" ] || { echo "no such image: $img" >&2; exit 2; }
 
-case "$(basename "$img")" in
-    *arm64*) named=arm64 ;;
-    *)       named=x86-64 ;;
+# The image's own partition table says which architecture it is: look for the /usr partition
+# type GUID (stored mixed-endian) in the GPT entries (LBA 2-33). Plain dd/od work on macOS.
+gpt=$(dd if="$img" bs=512 skip=2 count=32 2>/dev/null | od -An -tx1 | tr -d ' \n')
+case "$gpt" in
+    *5010e0b05fee9043949a9101b17104e9*) detected=arm64 ;;
+    *0c6884842195c6489c11b0720656f69e*) detected=x86-64 ;;
+    *) case "$(basename "$img")" in *arm64*) detected=arm64 ;; *) detected=x86-64 ;; esac ;;
 esac
-arch="${NYXRA_ARCH:-$named}"
-if [ "$named" = arm64 ] && [ "$arch" != arm64 ]; then
-    echo "$(basename "$img") is an arm64 image, but NYXRA_ARCH=$arch was requested" >&2
+arch="${NYXRA_ARCH:-$detected}"
+case "$arch" in
+    x86-64|arm64) ;;
+    *) echo "unknown NYXRA_ARCH=$arch (use x86-64 or arm64)" >&2; exit 2 ;;
+esac
+if [ "$arch" != "$detected" ]; then
+    echo "$(basename "$img") is an $detected image, but NYXRA_ARCH=$arch was requested" >&2
     exit 2
 fi
 
