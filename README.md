@@ -30,6 +30,11 @@ make build              # mkosi.output/nyxra.raw (release image, no autologin)
 
 Images built with `make build-test` log in as root automatically. Never publish them.
 
+## Try it
+
+Download the test image from the latest green **build** run and boot it on a Mac:
+[`docs/testing-on-mac.md`](docs/testing-on-mac.md).
+
 ## Docs
 
 - Design: [`docs/superpowers/specs/2026-11-27-secure-distro-design.md`](docs/superpowers/specs/2026-11-27-secure-distro-design.md)
