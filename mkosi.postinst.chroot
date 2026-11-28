@@ -12,3 +12,4 @@ HOME_URL="https://github.com/Nyx-Sentinel/nyxra-os"
 OSR
 rm -f /etc/os-release && ln -s ../usr/lib/os-release /etc/os-release
 echo "${NYXRA_ID}" > /etc/hostname
+printf '%s \\n \\l\n\n' "${NYXRA_NAME} ${NYXRA_VERSION}" > /etc/issue

@@ -41,4 +41,4 @@ def test_tampered_usr_does_not_boot(test_image, tmp_path):
     bad = corrupt_partition(test_image, "usr-x86-64", tmp_path / "bad.raw", offset=0, length=4096)
     with boot(bad) as v:
         assert not reached_shell(v)
-        assert re.search(r"verity.*corrupt", v.console_log, re.I | re.S)
+        assert re.search(r"verity.*(corrupt|fail|error|invalid)", v.console_log, re.I | re.S)

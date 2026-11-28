@@ -72,3 +72,26 @@ def test_emergency_journal_collected_on_failed_boot(tmp_path):
     v = vm_mod.VM(child, Path("/dev/null"), timeout=20)
     assert not vm_mod.reached_shell(v, timeout=3)
     assert "Mount point does not exist" in v.console_log
+
+
+def test_emergency_journal_with_sulogin_force_wording(tmp_path):
+    """With SYSTEMD_SULOGIN_FORCE=1 sulogin says 'Press Enter for system maintenance'."""
+    script = tmp_path / "fake-emergency"
+    script.write_text(
+        "#!/bin/sh\n"
+        "echo 'You are in emergency mode.'\n"
+        "echo 'Press Enter for system maintenance'\n"
+        "echo '(or press Control-D to continue): '\n"
+        "read _\n"
+        "exec env PS1='sh-5.2# ' sh -i\n"
+    )
+    script.chmod(0o755)
+    fake_journal = tmp_path / "journalctl"
+    fake_journal.write_text("#!/bin/sh\necho 'device-mapper: verity: data block 0 is corrupted'\n")
+    fake_journal.chmod(0o755)
+    env = dict(os.environ, TERM="dumb", PATH=f"{tmp_path}:{os.environ['PATH']}")
+    child = pexpect.spawn(str(script), env=env, encoding="utf-8", timeout=20)
+    child.logfile_read = vm_mod._Log(tmp_path / "console.log")
+    v = vm_mod.VM(child, Path("/dev/null"), timeout=20)
+    assert not vm_mod.reached_shell(v, timeout=3)
+    assert "is corrupted" in v.console_log

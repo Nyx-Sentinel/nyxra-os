@@ -141,7 +141,7 @@ def prepare_disk(image: Path, dest: Path) -> Path:
     return dest
 
 
-EMERGENCY_PROMPT = r"Press Enter to continue|Give root password for maintenance"
+EMERGENCY_PROMPT = r"Press Enter (to continue|for system maintenance)|Give root password for maintenance"
 RESCUE_PROMPT = r"[#$] $"
 
 

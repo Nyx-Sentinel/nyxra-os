@@ -99,3 +99,23 @@ def test_root_is_mounted_writable():
 def test_emergency_shell_only_unlocked_in_test_images():
     assert "systemd.setenv=SYSTEMD_SULOGIN_FORCE=1" in _cmdline(REPO / "mkosi.profiles/test/mkosi.conf")
     assert not any("SULOGIN" in w for w in _cmdline(REPO / "mkosi.conf"))
+
+
+def test_hostname_from_branding():
+    env = read_env(REPO / "mkosi.env")
+    assert f"Hostname={env['NYXRA_ID']}" in (REPO / "mkosi.conf").read_text()
+
+
+def test_test_profile_autologins_on_serial_console():
+    """mkosi's Autologin= covers hvc0/tty1/console but not ttyS0, which the harness uses."""
+    dropin = REPO / "mkosi.profiles/test/extra/usr/lib/systemd/system/serial-getty@ttyS0.service.d/autologin.conf"
+    text = dropin.read_text()
+    assert "--autologin root" in text and "ExecStart=\n" in text
+    assert "ExtraTrees=extra" in (REPO / "mkosi.profiles/test/mkosi.conf").read_text()
+
+
+def test_test_profile_shows_kernel_errors():
+    """Kernel errors (KERN_ERR=3), e.g. dm-verity corruption, must reach the console: loglevel > 3."""
+    words = _cmdline(REPO / "mkosi.profiles/test/mkosi.conf")
+    level = int(next(w.split("=")[1] for w in words if w.startswith("loglevel=")))
+    assert level >= 4
