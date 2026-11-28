@@ -119,3 +119,12 @@ def test_test_profile_shows_kernel_errors():
     words = _cmdline(REPO / "mkosi.profiles/test/mkosi.conf")
     level = int(next(w.split("=")[1] for w in words if w.startswith("loglevel=")))
     assert level >= 4
+
+
+def test_mkosi_env_is_literal_key_value():
+    """mkosi's parse_environment() takes mkosi.env lines literally: no quotes, no comments."""
+    for line in (REPO / "mkosi.env").read_text().splitlines():
+        assert line and not line.startswith("#"), f"comment/blank line in mkosi.env: {line!r}"
+        key, sep, value = line.partition("=")
+        assert sep and key.isidentifier(), line
+        assert not (value[:1] in "\"'" or value[-1:] in "\"'"), f"quoted value would keep its quotes: {line!r}"
