@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -75,6 +76,8 @@ class VM:
         try:
             self.child.expect(pattern, timeout=timeout or self.timeout)
         except (pexpect.TIMEOUT, pexpect.EOF) as e:
+            if not self._shell_ready:
+                collect_emergency_journal(self)
             raise BootTimeout(f"did not see {pattern!r}; last console output:\n{self.console_log[-4096:]}") from e
 
     def _enter_shell(self, timeout: int | None = None) -> None:
@@ -138,11 +141,30 @@ def prepare_disk(image: Path, dest: Path) -> Path:
     return dest
 
 
+EMERGENCY_PROMPT = r"Press Enter to continue|Give root password for maintenance"
+RESCUE_PROMPT = r"[#$] $"
+
+
+def collect_emergency_journal(vm: VM) -> None:
+    """If the boot ended in emergency mode (test images allow a root shell there), dump the journal
+    into the console log so failures explain themselves."""
+    if not re.search(EMERGENCY_PROMPT, vm.console_log):
+        return
+    try:
+        vm.child.sendline("")
+        vm.child.expect(RESCUE_PROMPT, timeout=30)
+        vm.child.sendline("journalctl -b --no-pager -o short-monotonic -p info | tail -n 300; echo __JOURNAL_END__")
+        vm.child.expect("__JOURNAL_END__\r?\n", timeout=60)
+    except (pexpect.TIMEOUT, pexpect.EOF):
+        pass
+
+
 def reached_shell(vm: VM, timeout: int | None = None) -> bool:
     try:
         vm._enter_shell(timeout or must_not_boot_timeout(vm))
         return True
     except BootTimeout:
+        collect_emergency_journal(vm)
         return False
 
 

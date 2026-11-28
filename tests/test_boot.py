@@ -80,3 +80,22 @@ def test_uki_is_built_locally_and_signed_with_our_key():
     conf = (REPO / "mkosi.conf").read_text()
     assert "UnifiedKernelImages=unsigned" in conf
     assert "SecureBoot=yes" in conf
+
+
+def _cmdline(path: Path) -> list[str]:
+    words = []
+    for line in path.read_text().splitlines():
+        if line.startswith("KernelCommandLine="):
+            words += line.split("=", 1)[1].split()
+    return words
+
+
+def test_root_is_mounted_writable():
+    """The first-boot root holds /etc, /var, /home; /usr stays read-only via verity."""
+    words = _cmdline(REPO / "mkosi.conf")
+    assert "rw" in words and "ro" not in words and "mount.usrflags=ro" in words
+
+
+def test_emergency_shell_only_unlocked_in_test_images():
+    assert "systemd.setenv=SYSTEMD_SULOGIN_FORCE=1" in _cmdline(REPO / "mkosi.profiles/test/mkosi.conf")
+    assert not any("SULOGIN" in w for w in _cmdline(REPO / "mkosi.conf"))

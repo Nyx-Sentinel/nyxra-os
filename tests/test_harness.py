@@ -49,3 +49,26 @@ def test_settle_step_cannot_hang(tmp_path):
     v = vm_mod.VM(child, Path("/dev/null"), timeout=20)
     code, out = v.run("echo kept")
     assert (code, out.strip()) == (0, "kept")
+
+
+def test_emergency_journal_collected_on_failed_boot(tmp_path):
+    """When a boot ends in emergency mode, the harness grabs the journal into the console log."""
+    script = tmp_path / "fake-emergency"
+    script.write_text(
+        "#!/bin/sh\n"
+        "echo 'You are in emergency mode.'\n"
+        "echo 'Press Enter to continue.'\n"
+        "read _\n"
+        "exec env PS1='sh-5.2# ' sh -i\n"
+    )
+    script.chmod(0o755)
+    fake_journal = tmp_path / "journalctl"
+    fake_journal.write_text("#!/bin/sh\necho 'sysroot-usr.mount: Mount point does not exist'\n")
+    fake_journal.chmod(0o755)
+    env = dict(os.environ, TERM="dumb", PATH=f"{tmp_path}:{os.environ['PATH']}")
+    log = vm_mod._Log(tmp_path / "console.log")
+    child = pexpect.spawn(str(script), env=env, encoding="utf-8", timeout=20)
+    child.logfile_read = log
+    v = vm_mod.VM(child, Path("/dev/null"), timeout=20)
+    assert not vm_mod.reached_shell(v, timeout=3)
+    assert "Mount point does not exist" in v.console_log
