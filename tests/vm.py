@@ -28,6 +28,11 @@ PROMPT_SETUP = "__NYX''RA__# "
 EXTRA_DISK_BYTES = 8 * 2**30  # free space for the first-boot encrypted root
 
 
+def marker_pattern(marker: str) -> str:
+    """Completion marker + exit code; serial consoles end lines with any number of \\r before \\n."""
+    return rf"{marker}(\d+)\r*\n"
+
+
 class BootTimeout(AssertionError):
     pass
 
@@ -94,7 +99,7 @@ class VM:
             self._enter_shell()
         marker = f"__RC_{uuid.uuid4().hex[:8]}__"
         self.child.sendline(f"{cmd} 2>&1; echo {marker}$?")
-        self.wait_for(rf"{marker}(\d+)\r?\n", self.timeout)
+        self.wait_for(marker_pattern(marker), self.timeout)
         code = int(self.child.match.group(1))
         out = self.child.before.replace("\r", "")
         self.wait_for(PROMPT, 60)

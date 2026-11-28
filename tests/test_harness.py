@@ -95,3 +95,12 @@ def test_emergency_journal_with_sulogin_force_wording(tmp_path):
     v = vm_mod.VM(child, Path("/dev/null"), timeout=20)
     assert not vm_mod.reached_shell(v, timeout=3)
     assert "is corrupted" in v.console_log
+
+
+def test_marker_matches_serial_line_endings():
+    """QEMU serial + pty turns '\\n' into '\\r\\r\\n'; the completion marker must still match."""
+    import re as _re
+    pat = vm_mod.marker_pattern("__RC_abcd1234__")
+    for ending in ("\n", "\r\n", "\r\r\n"):
+        m = _re.search(pat, f"output\r\r\n__RC_abcd1234__7{ending}__NYXRA__# ")
+        assert m and m.group(1) == "7", repr(ending)
