@@ -1,4 +1,5 @@
 """Task 2: signed UKI, Secure Boot enforced, kernel lockdown and module signing."""
+import pytest
 import re
 
 from imgtools import replace_uki_with_unsigned
@@ -7,16 +8,19 @@ from vm import boot, reached_shell
 SB_WARNING = "NYXRA WARNING: Secure Boot is disabled — this system's boot chain is not verified."
 
 
+@pytest.mark.core
 def test_secure_boot_enabled(vm):
     _, out = vm.run("bootctl status 2>/dev/null | grep -i 'secure boot'")
     assert "enabled" in out.lower() and "disabled" not in out.lower()
 
 
+@pytest.mark.core
 def test_lockdown_integrity(vm):
     _, out = vm.run("cat /sys/kernel/security/lockdown")
     assert "[integrity]" in out
 
 
+@pytest.mark.core
 def test_module_signatures_enforced(vm):
     _, out = vm.run("cat /sys/module/module/parameters/sig_enforce")
     assert out.strip() == "Y"

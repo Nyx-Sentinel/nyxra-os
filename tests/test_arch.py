@@ -49,3 +49,63 @@ def test_test_console_per_arch():
 def test_autologin_on_arm_serial():
     t = read("mkosi.profiles/test/extra/usr/lib/systemd/system/serial-getty@ttyAMA0.service.d/autologin.conf")
     assert "--autologin root" in t and "ExecStart=\n" in t
+
+
+import pytest  # noqa: E402
+
+import imgtools  # noqa: E402
+import vm  # noqa: E402
+
+
+def collect(*args: str) -> set[str]:
+    out = subprocess.run(["python3", "-m", "pytest", "--collect-only", "-q", *args], cwd=REPO,
+                         capture_output=True, text=True).stdout
+    return {l.split("::")[-1] for l in out.splitlines() if "::" in l}
+
+
+def test_arm_qemu_args(monkeypatch):
+    monkeypatch.setattr(vm, "kvm_usable", lambda: False)
+    args, t = vm.qemu_args(Path("x.raw"), Path("v.fd"), secure_boot=True, tpm_sock=Path("s"), arch="arm64")
+    j = " ".join(args)
+    assert args[0] == "qemu-system-aarch64" and "virt" in j and "tpm-tis-device" in j
+    assert "smm=on" not in j and "cfi.pflash01" not in j and "AAVMF_CODE.secboot.fd" in j and t == 1500
+
+
+def test_arm_firmware_without_secure_boot():
+    code, vars_ = vm.firmware("arm64", secure_boot=False)
+    assert code.name == "AAVMF_CODE.no-secboot.fd" and vars_.name == "AAVMF_VARS.fd"
+
+
+def test_x86_args_unchanged(monkeypatch):
+    monkeypatch.setattr(vm, "kvm_usable", lambda: True)
+    args, _ = vm.qemu_args(Path("x.raw"), Path("v.fd"), secure_boot=True, tpm_sock=None)
+    assert args[0] == "qemu-system-x86_64" and "smm=on" in " ".join(args)
+
+
+def test_arm_partition_guids():
+    assert imgtools.PART_TYPES["usr-arm64"] == "B0E01050-EE5F-4390-949A-9101B17104E9"
+    assert imgtools.PART_TYPES["root-arm64"] == "B921B045-1DF0-41C3-AF44-4C6F280D3FAE"
+    assert imgtools.PART_TYPES["usr-arm64-verity"] == "6E11A4E7-FBCA-4DED-B9E9-E1A512BB664E"
+    assert imgtools.PART_TYPES["usr-arm64-verity-sig"] == "C23CE4FF-44BD-4B00-B2D4-B41B3419E02A"
+
+
+def test_part_follows_arch(monkeypatch):
+    monkeypatch.setenv("NYXRA_ARCH", "arm64")
+    assert imgtools.part("usr-verity") == "usr-arm64-verity"
+    monkeypatch.delenv("NYXRA_ARCH")
+    assert imgtools.part("usr") == "usr-x86-64"
+
+
+def test_core_marker_selects_the_core_set():
+    names = collect("-m", "core")
+    assert {"test_boots_to_shell", "test_verity_verified", "test_root_is_luks2_with_tpm2_token"} <= names
+    assert "test_tampered_usr_does_not_boot" not in names
+    assert len(names) == 11, sorted(names)
+
+
+def test_test_image_follows_arch(monkeypatch):
+    import conftest
+    monkeypatch.setenv("NYXRA_ARCH", "arm64")
+    assert conftest.test_image_path().name == "nyxra-test-arm64.raw"
+    monkeypatch.delenv("NYXRA_ARCH")
+    assert conftest.test_image_path().name == "nyxra-test.raw"

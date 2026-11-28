@@ -1,4 +1,5 @@
 """Task 1: the image boots, is branded from mkosi.env, and builds refuse to run without keys."""
+import pytest
 import subprocess
 from pathlib import Path
 
@@ -17,11 +18,13 @@ def read_env(path: Path) -> dict[str, str]:
     return env
 
 
+@pytest.mark.core
 def test_boots_to_shell(vm):
     _, out = vm.run("systemctl is-system-running --wait", check=False)
     assert out.strip().splitlines()[-1] in ("running", "degraded")
 
 
+@pytest.mark.core
 def test_os_release_branding(vm):
     _, out = vm.run(". /usr/lib/os-release; echo $ID:$NAME:$VERSION_ID")
     assert out.strip() == "nyxra:Nyxra OS:0.1"

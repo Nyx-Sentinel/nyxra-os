@@ -1,4 +1,5 @@
 """Task 4: first boot creates a LUKS2 root bound to the TPM2 via a signed PCR 11 policy."""
+import pytest
 import json
 import re
 
@@ -7,6 +8,7 @@ from vm import boot, reached_shell
 ROOT_DEV = "$(cryptsetup status $(findmnt -no SOURCE /) | awk '/device:/{print $2}')"
 
 
+@pytest.mark.core
 def test_root_is_luks2_with_tpm2_token(vm):
     _, dump = vm.run(f"cryptsetup luksDump {ROOT_DEV}")
     version = next(l.split(":", 1)[1].strip() for l in dump.splitlines() if l.startswith("Version:"))
@@ -14,12 +16,14 @@ def test_root_is_luks2_with_tpm2_token(vm):
     assert "systemd-tpm2" in dump
 
 
+@pytest.mark.core
 def test_tpm2_policy_is_signed_pcr11(vm):
     _, dump = vm.run(f"cryptsetup luksDump --dump-json-metadata {ROOT_DEV}")
     tok = next(t for t in json.loads(dump)["tokens"].values() if t["type"] == "systemd-tpm2")
     assert tok.get("tpm2_pubkey") and 11 in tok.get("tpm2_pubkey_pcrs", [])
 
 
+@pytest.mark.core
 def test_root_not_volatile(vm):
     _, out = vm.run("findmnt -no FSTYPE /")
     assert out.strip() == "ext4"

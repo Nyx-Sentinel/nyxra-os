@@ -10,14 +10,19 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vm import boot  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
-TEST_IMAGE = REPO / "mkosi.output" / "nyxra-test.raw"
+
+
+def test_image_path() -> Path:
+    """mkosi.output/nyxra-test.raw (x86-64) or nyxra-test-arm64.raw, by NYXRA_ARCH."""
+    suffix = "-arm64" if os.environ.get("NYXRA_ARCH", "x86-64") == "arm64" else ""
+    return REPO / "mkosi.output" / f"nyxra-test{suffix}.raw"
 
 
 @pytest.fixture(scope="session")
 def test_image() -> Path:
-    image = Path(os.environ.get("NYXRA_TEST_IMAGE", TEST_IMAGE))
+    image = Path(os.environ.get("NYXRA_TEST_IMAGE", test_image_path()))
     if not image.exists():
-        subprocess.run(["make", "-C", str(REPO), "build-test"], check=True)
+        subprocess.run(["make", "-C", str(REPO), "build-test", f"ARCH={os.environ.get('NYXRA_ARCH', 'x86-64')}"], check=True)
     return image
 
 

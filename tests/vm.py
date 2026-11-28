@@ -14,10 +14,22 @@ from typing import Iterator
 
 import pexpect
 
-OVMF_DIR = Path(os.environ.get("NYXRA_OVMF_DIR", "/usr/share/OVMF"))
-OVMF_CODE_SECBOOT = OVMF_DIR / "OVMF_CODE_4M.secboot.fd"
-OVMF_CODE_PLAIN = OVMF_DIR / "OVMF_CODE_4M.fd"
-OVMF_VARS_EMPTY = OVMF_DIR / "OVMF_VARS_4M.fd"
+# (code with Secure Boot, code without, empty variable store = Setup Mode) per architecture.
+FIRMWARE = {
+    "x86-64": ("/usr/share/OVMF", "OVMF_CODE_4M.secboot.fd", "OVMF_CODE_4M.fd", "OVMF_VARS_4M.fd"),
+    "arm64": ("/usr/share/AAVMF", "AAVMF_CODE.secboot.fd", "AAVMF_CODE.no-secboot.fd", "AAVMF_VARS.fd"),
+}
+
+
+def default_arch() -> str:
+    return os.environ.get("NYXRA_ARCH", "x86-64")
+
+
+def firmware(arch: str, secure_boot: bool) -> tuple[Path, Path]:
+    """(read-only code image, variable-store template) for the architecture."""
+    directory, secboot, plain, vars_ = FIRMWARE[arch]
+    d = Path(os.environ.get("NYXRA_FW_DIR", directory))
+    return d / (secboot if secure_boot else plain), d / vars_
 
 KVM_TIMEOUT = 300
 TCG_TIMEOUT = 1500
@@ -41,17 +53,30 @@ def kvm_usable() -> bool:
     return os.access("/dev/kvm", os.R_OK | os.W_OK)
 
 
-def qemu_args(image: Path, vars_fd: Path, *, secure_boot: bool, tpm_sock: Path | None) -> tuple[list[str], int]:
+def qemu_args(image: Path, vars_fd: Path, *, secure_boot: bool, tpm_sock: Path | None,
+              arch: str = "x86-64") -> tuple[list[str], int]:
     kvm = kvm_usable()
-    code = OVMF_CODE_SECBOOT if secure_boot else OVMF_CODE_PLAIN
-    args = [
-        "qemu-system-x86_64",
-        "-machine", f"q35,smm=on,accel={'kvm' if kvm else 'tcg'}",
-        "-cpu", "host" if kvm else "max",
+    code, _ = firmware(arch, secure_boot)
+    if arch == "arm64":
+        # No SMM on ARM: AAVMF's Secure Boot doesn't need it, and cfi.pflash01 secure=on doesn't apply.
+        args = [
+            "qemu-system-aarch64",
+            "-machine", f"virt,accel={'kvm' if kvm else 'tcg'}",
+            "-cpu", "host" if kvm else "max",
+        ]
+        tpm_device = "tpm-tis-device"
+    else:
+        args = [
+            "qemu-system-x86_64",
+            "-machine", f"q35,smm=on,accel={'kvm' if kvm else 'tcg'}",
+            "-cpu", "host" if kvm else "max",
+            "-global", "driver=cfi.pflash01,property=secure,value=on",
+        ]
+        tpm_device = "tpm-tis"
+    args += [
         "-m", "2048", "-smp", "2",
         "-nographic", "-nodefaults",
         "-serial", "stdio",
-        "-global", "driver=cfi.pflash01,property=secure,value=on",
         "-drive", f"if=pflash,format=raw,unit=0,readonly=on,file={code}",
         "-drive", f"if=pflash,format=raw,unit=1,file={vars_fd}",
         "-drive", f"if=virtio,format=raw,file={image}",
@@ -61,7 +86,7 @@ def qemu_args(image: Path, vars_fd: Path, *, secure_boot: bool, tpm_sock: Path |
         args += [
             "-chardev", f"socket,id=chrtpm,path={tpm_sock}",
             "-tpmdev", "emulator,id=tpm0,chardev=chrtpm",
-            "-device", "tpm-tis,tpmdev=tpm0",
+            "-device", f"{tpm_device},tpmdev=tpm0",
         ]
     return args, KVM_TIMEOUT if kvm else TCG_TIMEOUT
 
@@ -175,6 +200,7 @@ def reached_shell(vm: VM, timeout: int | None = None) -> bool:
 
 @contextlib.contextmanager
 def boot(image: Path, *, secure_boot: bool = True, tpm: bool = True, timeout: int | None = None,
+         arch: str | None = None,
          log_dir: Path | None = None) -> Iterator[VM]:
     tmp = Path(tempfile.mkdtemp(prefix="nyxra-vm-"))
     swtpm = None
@@ -183,7 +209,9 @@ def boot(image: Path, *, secure_boot: bool = True, tpm: bool = True, timeout: in
     try:
         disk = prepare_disk(image, tmp / "disk.raw")
         vars_fd = tmp / "vars.fd"
-        shutil.copyfile(OVMF_VARS_EMPTY, vars_fd)
+        arch = arch or default_arch()
+        # AAVMF pflash must be exactly the template's size (64 MiB); copying keeps it.
+        shutil.copyfile(firmware(arch, secure_boot)[1], vars_fd)
         tpm_sock = None
         if tpm:
             (tmp / "tpm").mkdir()
@@ -194,7 +222,7 @@ def boot(image: Path, *, secure_boot: bool = True, tpm: bool = True, timeout: in
                 if tpm_sock.exists():
                     break
                 time.sleep(0.1)
-        args, default_timeout = qemu_args(disk, vars_fd, secure_boot=secure_boot, tpm_sock=tpm_sock)
+        args, default_timeout = qemu_args(disk, vars_fd, secure_boot=secure_boot, tpm_sock=tpm_sock, arch=arch)
         log_dir = log_dir or (Path(os.environ["NYXRA_LOG_DIR"]) if os.environ.get("NYXRA_LOG_DIR") else tmp)
         log = _Log(log_dir / f"console-{tmp.name}.log")
         child = pexpect.spawn(args[0], args[1:], encoding="utf-8", codec_errors="replace", maxread=65536)
