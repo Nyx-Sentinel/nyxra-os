@@ -15,6 +15,7 @@ def dry_run(tmp_path, *args):
     img = tmp_path / "nyxra-test.raw"
     img.write_bytes(b"\0" * 1024)
     env = dict(os.environ, NYXRA_DRY_RUN="1", NYXRA_QEMU_SHARE=str(share), NYXRA_VM_DIR=str(tmp_path / "vm"))
+    env.pop("NYXRA_ARCH", None)  # CI sets it for the whole job; these tests pick the architecture themselves
     return subprocess.run([str(SCRIPT), str(img), *args], capture_output=True, text=True, env=env), tmp_path
 
 

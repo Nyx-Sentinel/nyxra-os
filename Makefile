@@ -24,8 +24,10 @@ build-test:
 test:
 	python3 -m pytest tests/ -v
 
+# Quick checks under both architectures, as the two CI legs run them.
 check:
-	python3 -m pytest tests/ -v -m "not vm"
+	NYXRA_ARCH=x86-64 python3 -m pytest tests/ -q -m "not vm"
+	NYXRA_ARCH=arm64 python3 -m pytest tests/ -q -m "not vm"
 
 clean:
 	$(MKOSI) clean
