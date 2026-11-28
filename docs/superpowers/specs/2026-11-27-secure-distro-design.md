@@ -244,6 +244,21 @@ Automated QEMU tests (OVMF + Secure Boot + swtpm) for each protection, e.g.:
 6. **v0.6 "Security Center"** — status/permissions app.
 7. **v1.0** — real-hardware testing, docs, public release.
 
+### 8.1 Platforms roadmap (decided by Alphonse 2026-11-27, after v0.1)
+
+v0.1 targets x86_64 only. Further platforms are built from the same mkosi
+config, in this order:
+
+| # | Platform | Protections that carry over | Limits to design around |
+|---|---|---|---|
+| 1 | **ARM64** (UTM/Parallels on Apple Silicon, ARM servers) | All: Secure Boot, signed verity `/usr`, TPM2 LUKS root | CI needs ARM UEFI firmware (AAVMF) + swtpm |
+| 2 | **Cloud images** (AWS, GCP, Azure) | Nearly all: each offers UEFI Secure Boot and a vTPM (AWS NitroTPM, GCP Shielded VM, Azure Trusted Launch) | Per-cloud image format, key enrollment and upload pipeline |
+| 3 | **Docker/OCI base image** | Hardened packages/config; Security edition tools | Shares the host kernel: no verified boot, lockdown or disk encryption — market it as a hardened base image, not an OS |
+| 4 | **Raspberry Pi 4/5** | Signed verity `/usr`, hardening, Security edition | No standard UEFI Secure Boot or TPM; use Pi 5 signed boot and an optional TPM HAT, and document the gap |
+
+Every platform keeps the anti-goal "no security claims we can't back up":
+its docs state exactly which protections it has.
+
 ## 9. Left to the builder
 
 - Exact mkosi config, package lists, partition sizes.

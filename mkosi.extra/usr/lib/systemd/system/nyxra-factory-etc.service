@@ -1,0 +1,15 @@
+[Unit]
+Description=Nyxra: restore missing /etc files from factory defaults
+Documentation=https://github.com/Nyx-Sentinel/nyxra-os
+DefaultDependencies=no
+ConditionPathIsDirectory=/usr/share/factory/etc
+RequiresMountsFor=/etc
+Before=systemd-sysusers.service systemd-firstboot.service systemd-tmpfiles-setup.service systemd-tmpfiles-setup-dev-early.service sysinit.target
+Conflicts=shutdown.target
+Before=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# Never overwrites: local changes in /etc survive updates.
+ExecStart=/bin/cp -an /usr/share/factory/etc/. /etc/

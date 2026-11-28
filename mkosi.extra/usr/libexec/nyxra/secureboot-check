@@ -1,0 +1,16 @@
+#!/bin/sh
+# Warn loudly when the firmware is not enforcing Secure Boot.
+set -eu
+VAR=/sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c
+MSG="NYXRA WARNING: Secure Boot is disabled — this system's boot chain is not verified."
+state=0
+if [ -r "$VAR" ]; then
+    state=$(od -An -t u1 -j4 -N1 "$VAR" | tr -d ' ')
+fi
+if [ "$state" != "1" ]; then
+    echo "$MSG"
+    mkdir -p /run/motd.d
+    echo "$MSG" > /run/motd.d/50-nyxra-secureboot
+else
+    rm -f /run/motd.d/50-nyxra-secureboot
+fi

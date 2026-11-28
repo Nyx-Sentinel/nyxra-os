@@ -1,0 +1,4 @@
+#!/bin/sh
+# Runs on the host after the image tree is complete ($BUILDROOT, $SRCDIR set by mkosi).
+set -eu
+exec "$SRCDIR/tools/factory-etc.sh" "$BUILDROOT"

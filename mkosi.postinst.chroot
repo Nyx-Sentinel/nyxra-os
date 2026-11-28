@@ -1,0 +1,15 @@
+#!/bin/sh
+# Write os-release from the branding in mkosi.env.
+set -eu
+cat > /usr/lib/os-release <<OSR
+ID=${NYXRA_ID}
+ID_LIKE=debian
+NAME="${NYXRA_NAME}"
+PRETTY_NAME="${NYXRA_NAME} ${NYXRA_VERSION}"
+VERSION_ID=${NYXRA_VERSION}
+IMAGE_ID=${NYXRA_ID}
+HOME_URL="https://github.com/Nyx-Sentinel/nyxra-os"
+OSR
+rm -f /etc/os-release && ln -s ../usr/lib/os-release /etc/os-release
+echo "${NYXRA_ID}" > /etc/hostname
+printf '%s \\n \\l\n\n' "${NYXRA_NAME} ${NYXRA_VERSION}" > /etc/issue

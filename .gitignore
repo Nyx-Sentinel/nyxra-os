@@ -1,0 +1,7 @@
+keys/
+mkosi.output/
+mkosi.cache/
+mkosi.tools/
+mkosi.builddir/
+__pycache__/
+.superpowers/
