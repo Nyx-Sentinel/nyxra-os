@@ -47,6 +47,15 @@ jobs:
           mkdir -p "$NYXRA_LOG_DIR"
           python3 -m pytest tests/ -v --junitxml=report.xml
 
+      - name: Upload test image (TEST ONLY - dev keys, root autologin)
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nyxra-TEST-ONLY-image
+          path: mkosi.output/nyxra-test.raw
+          retention-days: 7
+          compression-level: 6
+
       - name: Upload test report and console logs
         if: always()
         uses: actions/upload-artifact@v4
