@@ -1,5 +1,8 @@
 MKOSI ?= mkosi
 KEYS  ?= keys
+# x86-64 (default) or arm64. arm64 outputs get a -arm64 suffix.
+ARCH  ?= x86-64
+SUFFIX = $(if $(filter arm64,$(ARCH)),-arm64,)
 
 .PHONY: keys build build-test test check clean
 
@@ -12,11 +15,11 @@ keys:
 
 build:
 	tools/check-keys.sh $(KEYS)
-	$(MKOSI) -f build
+	$(MKOSI) --architecture=$(ARCH) --output=nyxra$(SUFFIX) -f build
 
 build-test:
 	tools/check-keys.sh $(KEYS)
-	$(MKOSI) --profile test -f build
+	$(MKOSI) --profile test --architecture=$(ARCH) --output=nyxra-test$(SUFFIX) -f build
 
 test:
 	python3 -m pytest tests/ -v
