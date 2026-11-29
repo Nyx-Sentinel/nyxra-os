@@ -104,3 +104,24 @@ def test_marker_matches_serial_line_endings():
     for ending in ("\n", "\r\n", "\r\r\n"):
         m = _re.search(pat, f"output\r\r\n__RC_abcd1234__7{ending}__NYXRA__# ")
         assert m and m.group(1) == "7", repr(ending)
+
+
+def test_tests_after_a_failed_boot_fail_instead_of_running_in_the_emergency_shell(tmp_path):
+    """A VM whose boot ended in emergency mode must not let later tests run in that shell."""
+    script = tmp_path / "fake-emergency"
+    script.write_text(
+        "#!/bin/sh\n"
+        "echo 'Press Enter for system maintenance'\n"
+        "read _\n"
+        "exec env PS1='root@nyxra:~# ' sh -i\n"
+    )
+    script.chmod(0o755)
+    env = dict(os.environ, TERM="dumb", PATH=f"{tmp_path}:{os.environ['PATH']}")
+    child = pexpect.spawn(str(script), env=env, encoding="utf-8", timeout=20)
+    child.logfile_read = vm_mod._Log(tmp_path / "console.log")
+    v = vm_mod.VM(child, Path("/dev/null"), timeout=3)
+    import pytest as _pytest
+    with _pytest.raises(vm_mod.BootTimeout):
+        v.run("true")                     # first test: boot never reached a login
+    with _pytest.raises(vm_mod.BootTimeout, match="earlier boot failed"):
+        v.run("cat /sys/kernel/security/lockdown")   # later test: must not run in the emergency shell

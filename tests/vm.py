@@ -98,6 +98,8 @@ class VM:
         self.image = image
         self.timeout = timeout
         self._shell_ready = False
+        # Set when a boot never reached the login: later commands must not run in the emergency shell.
+        self.boot_failed = False
 
     @property
     def console_log(self) -> str:
@@ -108,6 +110,7 @@ class VM:
             self.child.expect(pattern, timeout=timeout or self.timeout)
         except (pexpect.TIMEOUT, pexpect.EOF) as e:
             if not self._shell_ready:
+                self.boot_failed = True
                 collect_emergency_journal(self)
             raise BootTimeout(f"did not see {pattern!r}; last console output:\n{self.console_log[-4096:]}") from e
 
@@ -121,6 +124,8 @@ class VM:
         self.run(f"dmesg -n 1 2>/dev/null; timeout {settle} systemctl is-system-running --wait >/dev/null 2>&1", check=False)
 
     def run(self, cmd: str, check: bool = True) -> tuple[int, str]:
+        if self.boot_failed:
+            raise BootTimeout(f"earlier boot failed; not running {cmd!r} in the emergency shell")
         if not self._shell_ready:
             self._enter_shell()
         marker = f"__RC_{uuid.uuid4().hex[:8]}__"

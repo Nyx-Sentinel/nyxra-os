@@ -1,4 +1,7 @@
 #!/bin/sh
-# Runs on the host after the image tree is complete ($BUILDROOT, $SRCDIR set by mkosi).
+# Runs on the host after the image tree is complete and before the UKI is assembled
+# ($BUILDROOT, $SRCDIR, $ARTIFACTDIR set by mkosi).
 set -eu
-exec "$SRCDIR/tools/factory-etc.sh" "$BUILDROOT"
+"$SRCDIR/tools/factory-etc.sh" "$BUILDROOT"
+# Extra initrd that mkosi appends to its default one: Nyxra's initrd drop-ins.
+python3 "$SRCDIR/tools/initrd-overlay.py" "$ARTIFACTDIR/io.mkosi.initrd/50-nyxra.cpio"
