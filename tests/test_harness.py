@@ -149,3 +149,58 @@ def test_failed_boot_report_includes_tpm_diagnostics(tmp_path):
     assert not vm_mod.reached_shell(v, timeout=3)
     log = v.console_log
     assert "__DIAG_TPM__" in log and "tpm_tis MSFT0101:00: 2.0 TPM" in log and "tpm_tis 16384 0" in log
+
+
+def _slow_emergency_vm(tmp_path, timeout):
+    """Emergency shell that echoes input (like the real one) and a journalctl that takes a while."""
+    script = tmp_path / "fake-emergency"
+    script.write_text(
+        "#!/bin/sh\n"
+        "echo 'You are in emergency mode.'\n"
+        "echo 'Press Enter for system maintenance'\n"
+        "read _\n"
+        "exec env PS1='root@nyxra:~# ' sh -i\n"
+    )
+    script.chmod(0o755)
+    (tmp_path / "journalctl").write_text("#!/bin/sh\nsleep 2\necho 'repart: /dev/tpmrm0 missing'\n")
+    (tmp_path / "dmesg").write_text("#!/bin/sh\nsleep 1\necho 'tpm_tis: probe failed'\n")
+    for n in ("journalctl", "dmesg"):
+        (tmp_path / n).chmod(0o755)
+    env = dict(os.environ, TERM="dumb", PATH=f"{tmp_path}:{os.environ['PATH']}")
+    child = pexpect.spawn(str(script), env=env, encoding="utf-8", timeout=30)
+    child.logfile_read = vm_mod._Log(tmp_path / "console.log")
+    return vm_mod.VM(child, Path("/dev/null"), timeout=timeout)
+
+
+def test_typed_commands_never_contain_the_marker_they_wait_for(tmp_path):
+    """The emergency console echoes typed input; a marker in the echo ends the wait too early."""
+    import re as _re
+
+    class Recorder:
+        def __init__(self):
+            self.sent, self.waited = [], []
+        def sendline(self, s=""):
+            self.sent.append(s)
+        def expect(self, pattern, timeout=None):
+            self.waited.append(pattern)
+            return 0
+
+    rec = Recorder()
+    v = vm_mod.VM(rec, Path("/dev/null"), timeout=5)
+    v.child.logfile_read = None
+    v.child.logfile_read = vm_mod._Log(tmp_path / "c.log")
+    v.child.logfile_read.write("Press Enter for system maintenance")
+    vm_mod.collect_emergency_journal(v)
+    typed = " ".join(rec.sent)
+    end_markers = [p for p in rec.waited if "END" in p]
+    assert end_markers, rec.waited
+    for p in end_markers:
+        assert not _re.search(p, typed + "\n"), f"{p!r} matches the echoed command"
+
+
+def test_emergency_mode_fails_fast_instead_of_waiting_the_full_timeout(tmp_path):
+    import time
+    v = _slow_emergency_vm(tmp_path, timeout=120)
+    start = time.monotonic()
+    assert not vm_mod.reached_shell(v)          # default: the VM's full (long) timeout
+    assert time.monotonic() - start < 60

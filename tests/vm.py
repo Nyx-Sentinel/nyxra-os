@@ -115,7 +115,18 @@ class VM:
             raise BootTimeout(f"did not see {pattern!r}; last console output:\n{self.console_log[-4096:]}") from e
 
     def _enter_shell(self, timeout: int | None = None) -> None:
-        self.wait_for(LOGIN_PROMPT, timeout)
+        # Wait for the login, but stop at once if the boot ends in emergency mode instead of
+        # sitting out the whole timeout (25 minutes under emulation).
+        try:
+            which = self.child.expect([LOGIN_PROMPT, EMERGENCY_PROMPT], timeout=timeout or self.timeout)
+        except (pexpect.TIMEOUT, pexpect.EOF) as e:
+            self.boot_failed = True
+            collect_emergency_journal(self)
+            raise BootTimeout(f"did not see {LOGIN_PROMPT!r}; last console output:\n{self.console_log[-4096:]}") from e
+        if which == 1:
+            self.boot_failed = True
+            collect_emergency_journal(self)
+            raise BootTimeout(f"boot ended in emergency mode; last console output:\n{self.console_log[-6144:]}")
         self.child.sendline(f"stty -echo cols 500; export PS1='{PROMPT_SETUP}'; export SYSTEMD_PAGER= SYSTEMD_COLORS=0 TERM=dumb")
         self.wait_for(PROMPT, 60)
         self._shell_ready = True
@@ -189,7 +200,7 @@ def collect_emergency_journal(vm: VM) -> None:
     try:
         vm.child.sendline("")
         vm.child.expect(RESCUE_PROMPT, timeout=30)
-        vm.child.sendline("journalctl -b --no-pager -o short-monotonic -p info | tail -n 300; echo __JOURNAL_END__")
+        vm.child.sendline("journalctl -b --no-pager -o short-monotonic -p info | tail -n 300; echo __JOURNAL_''END__")
         vm.child.expect("__JOURNAL_END__\r?\n", timeout=60)
         # What the kernel saw of the TPM, and whether loading the driver by hand makes it appear.
         vm.child.sendline(
@@ -197,7 +208,7 @@ def collect_emergency_journal(vm: VM) -> None:
             "ls /sys/firmware/acpi/tables 2>&1 | tr '\\n' ' '; echo; "
             "lsmod 2>&1 | grep -i tpm; dmesg 2>&1 | grep -iE 'tpm|tcg|MSFT0101' | tail -n 40; "
             "modprobe -v tpm_tis 2>&1; sleep 3; ls -l /dev/tpm* 2>&1; dmesg 2>&1 | grep -i tpm | tail -n 5; "
-            "echo __DIAG_END__")
+            "echo __DIAG_''END__")  # quotes split the marker so the echoed command can't match it
         vm.child.expect("__DIAG_END__\r?\n", timeout=90)
     except (pexpect.TIMEOUT, pexpect.EOF):
         pass
