@@ -125,3 +125,27 @@ def test_tests_after_a_failed_boot_fail_instead_of_running_in_the_emergency_shel
         v.run("true")                     # first test: boot never reached a login
     with _pytest.raises(vm_mod.BootTimeout, match="earlier boot failed"):
         v.run("cat /sys/kernel/security/lockdown")   # later test: must not run in the emergency shell
+
+
+def test_failed_boot_report_includes_tpm_diagnostics(tmp_path):
+    """When a boot fails, the report also shows what the kernel saw of the TPM."""
+    script = tmp_path / "fake-emergency"
+    script.write_text(
+        "#!/bin/sh\n"
+        "echo 'Press Enter for system maintenance'\n"
+        "read _\n"
+        "exec env PS1='sh-5.2# ' sh -i\n"
+    )
+    script.chmod(0o755)
+    for name, out in {"journalctl": "repart failed", "dmesg": "tpm_tis MSFT0101:00: 2.0 TPM",
+                      "lsmod": "tpm_tis 16384 0", "modprobe": ""}.items():
+        f = tmp_path / name
+        f.write_text(f"#!/bin/sh\necho '{out}'\n")
+        f.chmod(0o755)
+    env = dict(os.environ, TERM="dumb", PATH=f"{tmp_path}:{os.environ['PATH']}")
+    child = pexpect.spawn(str(script), env=env, encoding="utf-8", timeout=20)
+    child.logfile_read = vm_mod._Log(tmp_path / "console.log")
+    v = vm_mod.VM(child, Path("/dev/null"), timeout=3)
+    assert not vm_mod.reached_shell(v, timeout=3)
+    log = v.console_log
+    assert "__DIAG_TPM__" in log and "tpm_tis MSFT0101:00: 2.0 TPM" in log and "tpm_tis 16384 0" in log

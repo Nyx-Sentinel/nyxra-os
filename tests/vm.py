@@ -191,6 +191,14 @@ def collect_emergency_journal(vm: VM) -> None:
         vm.child.expect(RESCUE_PROMPT, timeout=30)
         vm.child.sendline("journalctl -b --no-pager -o short-monotonic -p info | tail -n 300; echo __JOURNAL_END__")
         vm.child.expect("__JOURNAL_END__\r?\n", timeout=60)
+        # What the kernel saw of the TPM, and whether loading the driver by hand makes it appear.
+        vm.child.sendline(
+            "echo __DIAG_TPM__; cat /proc/cmdline; ls -l /dev/tpm* /sys/class/tpm 2>&1; "
+            "ls /sys/firmware/acpi/tables 2>&1 | tr '\\n' ' '; echo; "
+            "lsmod 2>&1 | grep -i tpm; dmesg 2>&1 | grep -iE 'tpm|tcg|MSFT0101' | tail -n 40; "
+            "modprobe -v tpm_tis 2>&1; sleep 3; ls -l /dev/tpm* 2>&1; dmesg 2>&1 | grep -i tpm | tail -n 5; "
+            "echo __DIAG_END__")
+        vm.child.expect("__DIAG_END__\r?\n", timeout=90)
     except (pexpect.TIMEOUT, pexpect.EOF):
         pass
 
