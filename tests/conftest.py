@@ -18,9 +18,15 @@ def test_image_path() -> Path:
     return REPO / "mkosi.output" / f"nyxra-test{suffix}.raw"
 
 
+def resolve_test_image() -> Path:
+    """NYXRA_TEST_IMAGE if set and non-empty (CI sets it to '' on x86-64), else test_image_path()."""
+    override = os.environ.get("NYXRA_TEST_IMAGE", "")
+    return Path(override) if override else test_image_path()
+
+
 @pytest.fixture(scope="session")
 def test_image() -> Path:
-    image = Path(os.environ.get("NYXRA_TEST_IMAGE", test_image_path()))
+    image = resolve_test_image()
     if not image.exists():
         subprocess.run(["make", "-C", str(REPO), "build-test", f"ARCH={os.environ.get('NYXRA_ARCH', 'x86-64')}"], check=True)
     return image

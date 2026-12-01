@@ -4,6 +4,10 @@ On Apple-chip Macs, VMware Fusion runs ARM64 systems at full speed, with Secure 
 virtual TPM. This guide sets up a Fusion VM that trusts Nyxra's signing key, so Nyxra boots
 with Secure Boot **on**, just as the automated tests check.
 
+This is also the only place the ARM64 TPM-encrypted disk gets tested: the automated ARM64 tests
+run in an emulator whose TPM Debian's ARM64 kernel can't use, so they boot a CI-only copy with an
+unencrypted disk. If the `lsblk -f` check below shows no `crypto_LUKS`, please send the output.
+
 > **Test image only.** It uses throwaway development keys from that build and logs in as root
 > automatically. Use it to try Nyxra, never for real data.
 

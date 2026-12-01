@@ -3,6 +3,15 @@
 # ($BUILDROOT, $SRCDIR, $ARTIFACTDIR set by mkosi).
 set -eu
 "$SRCDIR/tools/factory-etc.sh" "$BUILDROOT"
+# CI-only notpm variant: unencrypted root (see mkosi.profiles/notpm/mkosi.conf).
+case ",${PROFILES:-}," in
+    *,notpm,*)
+        case ",${PROFILES:-}," in
+            *,test,*) ;;
+            *) echo "mkosi.finalize: the notpm profile requires the test profile" >&2; exit 1 ;;
+        esac
+        "$SRCDIR/tools/no-tpm-root.sh" "$BUILDROOT" ;;
+esac
 # Extra initrd that mkosi appends to its default one: Nyxra's initrd drop-ins.
 # Test images also get TPM diagnostics before the encrypted root is created.
 case ",${PROFILES:-}," in

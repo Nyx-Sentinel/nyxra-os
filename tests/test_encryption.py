@@ -8,6 +8,7 @@ from vm import boot, reached_shell
 ROOT_DEV = "$(cryptsetup status $(findmnt -no SOURCE /) | awk '/device:/{print $2}')"
 
 
+@pytest.mark.tpm
 @pytest.mark.core
 def test_root_is_luks2_with_tpm2_token(vm):
     _, dump = vm.run(f"cryptsetup luksDump {ROOT_DEV}")
@@ -16,6 +17,7 @@ def test_root_is_luks2_with_tpm2_token(vm):
     assert "systemd-tpm2" in dump
 
 
+@pytest.mark.tpm
 @pytest.mark.core
 def test_tpm2_policy_is_signed_pcr11(vm):
     _, dump = vm.run(f"cryptsetup luksDump --dump-json-metadata {ROOT_DEV}")

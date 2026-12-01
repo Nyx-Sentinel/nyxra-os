@@ -4,7 +4,7 @@ KEYS  ?= keys
 ARCH  ?= x86-64
 SUFFIX = $(if $(filter arm64,$(ARCH)),-arm64,)
 
-.PHONY: keys build build-test test check clean
+.PHONY: keys build build-test build-test-notpm test check clean
 
 keys:
 	mkdir -p $(KEYS) && chmod 700 $(KEYS)
@@ -20,6 +20,11 @@ build:
 build-test:
 	tools/check-keys.sh $(KEYS)
 	$(MKOSI) --profile test --architecture=$(ARCH) --output=nyxra-test$(SUFFIX) -f build
+
+# CI-only: test image with an unencrypted root, for emulated arm64 (no usable TPM there).
+build-test-notpm:
+	tools/check-keys.sh $(KEYS)
+	$(MKOSI) --profile test,notpm --architecture=$(ARCH) --output=nyxra-test-notpm$(SUFFIX) -f build
 
 test:
 	python3 -m pytest tests/ -v

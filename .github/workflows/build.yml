@@ -27,7 +27,9 @@ jobs:
             suite: ""
           - arch: arm64
             runner: ubuntu-24.04-arm
-            suite: "-m 'core or not vm'"
+            # Debian's arm64 kernel has no tpm_tis and QEMU arm64 offers only a TIS TPM:
+            # boot the notpm variant and skip the tpm tests (Fusion covers TPM on arm64).
+            suite: "-m '(core or not vm) and not tpm'"
     env:
       NYXRA_ARCH: ${{ matrix.arch }}
     steps:
@@ -57,22 +59,6 @@ jobs:
       - name: Build test image
         run: make build-test ARCH=${{ matrix.arch }}
 
-      - name: Boot tests
-        env:
-          NYXRA_LOG_DIR: ${{ runner.temp }}/console-logs
-        run: |
-          mkdir -p "$NYXRA_LOG_DIR"
-          python3 -m pytest tests/ -v ${{ matrix.suite }} --junitxml=report.xml
-
-      - name: Upload test image (TEST ONLY - dev keys, root autologin)
-        if: success() && matrix.arch == 'x86-64'
-        uses: actions/upload-artifact@v4
-        with:
-          name: nyxra-TEST-ONLY-image
-          path: mkosi.output/nyxra-test.raw
-          retention-days: 7
-          compression-level: 6
-
       - name: Prepare Fusion bundle (disk + this build's Secure Boot certificate)
         if: success() && matrix.arch == 'arm64'
         run: |
@@ -93,6 +79,27 @@ jobs:
         with:
           name: nyxra-TEST-ONLY-image-arm64
           path: fusion/
+          retention-days: 7
+          compression-level: 6
+
+      - name: Build notpm test image (arm64 CI only - unencrypted root)
+        if: matrix.arch == 'arm64'
+        run: make build-test-notpm ARCH=${{ matrix.arch }}
+
+      - name: Boot tests
+        env:
+          NYXRA_LOG_DIR: ${{ runner.temp }}/console-logs
+          NYXRA_TEST_IMAGE: ${{ matrix.arch == 'arm64' && 'mkosi.output/nyxra-test-notpm-arm64.raw' || '' }}
+        run: |
+          mkdir -p "$NYXRA_LOG_DIR"
+          python3 -m pytest tests/ -v ${{ matrix.suite }} --junitxml=report.xml
+
+      - name: Upload test image (TEST ONLY - dev keys, root autologin)
+        if: success() && matrix.arch == 'x86-64'
+        uses: actions/upload-artifact@v4
+        with:
+          name: nyxra-TEST-ONLY-image
+          path: mkosi.output/nyxra-test.raw
           retention-days: 7
           compression-level: 6
 
