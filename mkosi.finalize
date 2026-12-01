@@ -4,4 +4,10 @@
 set -eu
 "$SRCDIR/tools/factory-etc.sh" "$BUILDROOT"
 # Extra initrd that mkosi appends to its default one: Nyxra's initrd drop-ins.
-python3 "$SRCDIR/tools/initrd-overlay.py" "$ARTIFACTDIR/io.mkosi.initrd/50-nyxra.cpio"
+# Test images also get TPM diagnostics before the encrypted root is created.
+case ",${PROFILES:-}," in
+    *,test,*) DIAG=--test-diagnostics ;;
+    *)        DIAG= ;;
+esac
+# shellcheck disable=SC2086
+python3 "$SRCDIR/tools/initrd-overlay.py" $DIAG "$ARTIFACTDIR/io.mkosi.initrd/50-nyxra.cpio"

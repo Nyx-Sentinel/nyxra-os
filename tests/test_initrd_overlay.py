@@ -47,9 +47,48 @@ def test_parent_directories_are_listed(tmp_path):
 
 def test_finalize_writes_the_overlay_into_the_artifact_dir():
     script = (REPO / "mkosi.finalize").read_text()
-    assert 'tools/initrd-overlay.py" "$ARTIFACTDIR/io.mkosi.initrd/' in script
+    assert 'tools/initrd-overlay.py" $DIAG "$ARTIFACTDIR/io.mkosi.initrd/' in script
     assert "factory-etc.sh" in script
 
 
 def test_arm_waits_for_the_tpm_device():
     assert "systemd.tpm2_wait=1" in (REPO / "mkosi.conf.d/10-arm64.conf").read_text()
+
+
+DIAG = "usr/lib/systemd/system/nyxra-tpm-diag.service"
+DIAG_WANT = "usr/lib/systemd/system/initrd.target.wants/nyxra-tpm-diag.service"
+
+
+def build_args(tmp_path, *args):
+    out = tmp_path / "o.cpio"
+    subprocess.run(["python3", str(TOOL), *args, str(out)], check=True)
+    return read_newc(out.read_bytes())
+
+
+def test_tpm_diagnostics_only_in_test_builds(tmp_path):
+    assert DIAG not in build_args(tmp_path)
+    files = build_args(tmp_path, "--test-diagnostics")
+    unit = files[DIAG][1].decode()
+    assert "Before=systemd-repart.service" in unit and "DefaultDependencies=no" in unit
+    assert "StandardOutput=journal+console" in unit and "NYXRA-DIAG" in unit
+    assert "modprobe" in unit and "/sys/firmware/acpi/tables" in unit and "/dev/tpm" in unit
+
+
+def test_tpm_diagnostics_are_enabled_in_the_initrd(tmp_path):
+    mode, target = build_args(tmp_path, "--test-diagnostics")[DIAG_WANT]
+    assert mode & 0o170000 == 0o120000 and target == b"../nyxra-tpm-diag.service"
+
+
+def test_finalize_adds_diagnostics_for_the_test_profile():
+    script = (REPO / "mkosi.finalize").read_text()
+    assert "PROFILES" in script and "--test-diagnostics" in script
+
+
+def test_diag_unit_escapes_dollars_and_is_valid_shell(tmp_path):
+    unit = build_args(tmp_path, "--test-diagnostics")[DIAG][1].decode()
+    line = next(l for l in unit.splitlines() if l.startswith("ExecStart="))
+    cmd = line[len("ExecStart=/bin/sh -c '"):-1]
+    import re
+    assert not re.search(r"(?<!\$)\$(?!\$)", cmd), "unescaped $ would be expanded by systemd"
+    shell = cmd.replace("$$", "$").replace('\\"', '"')
+    assert subprocess.run(["sh", "-n", "-c", shell]).returncode == 0
