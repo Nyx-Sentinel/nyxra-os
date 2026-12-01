@@ -46,7 +46,7 @@ def test_tool_fails_when_root_definition_missing(tmp_path):
 
 def test_finalize_runs_tool_only_for_notpm_profile():
     fin = (REPO / "mkosi.finalize").read_text()
-    assert "*,notpm,*)" in fin and "no-tpm-root.sh" in fin
+    assert "*\" notpm \"*)" in fin and "no-tpm-root.sh" in fin
 
 
 def test_notpm_profile_requires_test_profile():
@@ -104,3 +104,47 @@ def test_empty_image_override_falls_back(monkeypatch):
 
 def test_x86_image_uploaded_only_after_boot_tests():
     assert WF.index("python3 -m pytest tests/ -v ${{ matrix.suite }}") < WF.index("name: nyxra-TEST-ONLY-image\n")
+
+
+def _run_finalize(tmp_path: Path, profiles: str) -> tuple[int, str]:
+    """Run mkosi.finalize on a fake tree with PROFILES exactly as mkosi v26 sets it (space-joined)."""
+    import os
+    root = tmp_path / "root"
+    (root / "etc").mkdir(parents=True)
+    (root / "usr/lib/repart.d").mkdir(parents=True)
+    (root / "usr/lib/repart.d/50-root.conf").write_text(ROOT_CONF)
+    (tmp_path / "art").mkdir()
+    env = dict(os.environ, BUILDROOT=str(root), SRCDIR=str(REPO), ARTIFACTDIR=str(tmp_path / "art"),
+               PROFILES=profiles)
+    rc = subprocess.run(["sh", str(REPO / "mkosi.finalize")], env=env).returncode
+    return rc, (root / "usr/lib/repart.d/50-root.conf").read_text()
+
+
+def test_mkosi_profiles_are_space_joined():
+    """Guard the assumption below: mkosi passes PROFILES as 'a b', not 'a,b'."""
+    import glob
+    src = glob.glob("/root/.local/share/pipx/venvs/mkosi/lib/python3*/site-packages/mkosi/__init__.py")
+    if not src:
+        pytest.skip("mkosi source not installed here")
+    assert 'env["PROFILES"] = " ".join(' in Path(src[0]).read_text()
+
+
+def test_finalize_test_notpm_turns_encryption_off(tmp_path):
+    rc, conf = _run_finalize(tmp_path, "test notpm")
+    assert rc == 0 and re.search(r"^Encrypt=off$", conf, re.M)
+
+
+def test_finalize_test_alone_keeps_tpm(tmp_path):
+    rc, conf = _run_finalize(tmp_path, "test")
+    assert rc == 0 and re.search(r"^Encrypt=tpm2$", conf, re.M)
+
+
+def test_finalize_notpm_without_test_refused(tmp_path):
+    rc, conf = _run_finalize(tmp_path, "notpm")
+    assert rc != 0 and re.search(r"^Encrypt=tpm2$", conf, re.M)
+
+
+def test_finalize_test_notpm_still_gets_diagnostics(tmp_path):
+    rc, _ = _run_finalize(tmp_path, "test notpm")
+    data = (tmp_path / "art/io.mkosi.initrd/50-nyxra.cpio").read_bytes()
+    assert rc == 0 and b"nyxra-tpm-diag.service" in data
