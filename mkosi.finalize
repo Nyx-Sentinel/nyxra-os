@@ -20,5 +20,9 @@ case "$P" in
     *" test "*) DIAG=--test-diagnostics ;;
     *)        DIAG= ;;
 esac
+case "$P" in
+    *" notpm "*) NOTPM=--no-tpm ;;
+    *)           NOTPM= ;;
+esac
 # shellcheck disable=SC2086
-python3 "$SRCDIR/tools/initrd-overlay.py" $DIAG "$ARTIFACTDIR/io.mkosi.initrd/50-nyxra.cpio"
+python3 "$SRCDIR/tools/initrd-overlay.py" $DIAG $NOTPM "$ARTIFACTDIR/io.mkosi.initrd/50-nyxra.cpio"

@@ -47,7 +47,7 @@ def test_parent_directories_are_listed(tmp_path):
 
 def test_finalize_writes_the_overlay_into_the_artifact_dir():
     script = (REPO / "mkosi.finalize").read_text()
-    assert 'tools/initrd-overlay.py" $DIAG "$ARTIFACTDIR/io.mkosi.initrd/' in script
+    assert 'tools/initrd-overlay.py" $DIAG $NOTPM "$ARTIFACTDIR/io.mkosi.initrd/' in script
     assert "factory-etc.sh" in script
 
 

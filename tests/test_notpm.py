@@ -164,3 +164,20 @@ def test_notpm_does_not_wait_for_a_tpm():
                          cwd=REPO, capture_output=True, text=True).stdout
     waits = re.findall(r"systemd\.tpm2_wait=(\d)", out)
     assert waits and waits[-1] == "0", waits
+
+
+DROPIN = b"systemd-repart.service.d/10-nyxra-tpm.conf"
+
+
+def test_finalize_test_notpm_leaves_out_the_tpm_wait_dropin(tmp_path):
+    """CI run #33: with only systemd.tpm2_wait=0 on the command line the initrd still waited 90 s
+    for /dev/tpmrm0, because our repart drop-in has Wants=tpm2.target (which Wants=dev-tpmrm0.device)."""
+    rc, _ = _run_finalize(tmp_path, "test notpm")
+    data = (tmp_path / "art/io.mkosi.initrd/50-nyxra.cpio").read_bytes()
+    assert rc == 0 and DROPIN not in data
+
+
+def test_finalize_test_keeps_the_tpm_wait_dropin(tmp_path):
+    rc, _ = _run_finalize(tmp_path, "test")
+    data = (tmp_path / "art/io.mkosi.initrd/50-nyxra.cpio").read_bytes()
+    assert rc == 0 and DROPIN in data

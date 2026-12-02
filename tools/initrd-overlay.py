@@ -2,7 +2,8 @@
 """Write a small newc cpio that mkosi appends to its default initrd (via $ARTIFACTDIR/io.mkosi.initrd/).
 
 It carries Nyxra's drop-ins for units that run in the initrd.
-Usage: tools/initrd-overlay.py [--test-diagnostics] OUT.cpio
+Usage: tools/initrd-overlay.py [--test-diagnostics] [--no-tpm] OUT.cpio
+--no-tpm (CI-only notpm image): leave out the drop-in that makes repart wait for the TPM.
 """
 import sys
 from pathlib import Path
@@ -85,6 +86,9 @@ if __name__ == "__main__":
     out = Path([a for a in args if not a.startswith("--")][0])
     out.parent.mkdir(parents=True, exist_ok=True)
     files, links = dict(FILES), {}
+    if "--no-tpm" in args:
+        # tpm2.target Wants= /dev/tpmrm0; with no TPM that wait outlasts the root-device timeout.
+        files.pop("usr/lib/systemd/system/systemd-repart.service.d/10-nyxra-tpm.conf")
     if diagnostics:
         files.update(DIAG_FILES)
         links.update(DIAG_LINKS)
