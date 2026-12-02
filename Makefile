@@ -1,7 +1,10 @@
 MKOSI ?= mkosi
 KEYS  ?= keys
+# x86-64 (default) or arm64. arm64 outputs get a -arm64 suffix.
+ARCH  ?= x86-64
+SUFFIX = $(if $(filter arm64,$(ARCH)),-arm64,)
 
-.PHONY: keys build build-test test check clean
+.PHONY: keys build build-test build-test-notpm test check clean
 
 keys:
 	mkdir -p $(KEYS) && chmod 700 $(KEYS)
@@ -12,17 +15,24 @@ keys:
 
 build:
 	tools/check-keys.sh $(KEYS)
-	$(MKOSI) -f build
+	$(MKOSI) --architecture=$(ARCH) --output=nyxra$(SUFFIX) -f build
 
 build-test:
 	tools/check-keys.sh $(KEYS)
-	$(MKOSI) --profile test -f build
+	$(MKOSI) --profile test --architecture=$(ARCH) --output=nyxra-test$(SUFFIX) -f build
+
+# CI-only: test image with an unencrypted root, for emulated arm64 (no usable TPM there).
+build-test-notpm:
+	tools/check-keys.sh $(KEYS)
+	$(MKOSI) --profile test,notpm --architecture=$(ARCH) --output=nyxra-test-notpm$(SUFFIX) -f build
 
 test:
 	python3 -m pytest tests/ -v
 
+# Quick checks under both architectures, as the two CI legs run them.
 check:
-	python3 -m pytest tests/ -v -m "not vm"
+	NYXRA_ARCH=x86-64 python3 -m pytest tests/ -q -m "not vm"
+	NYXRA_ARCH=arm64 python3 -m pytest tests/ -q -m "not vm"
 
 clean:
 	$(MKOSI) clean

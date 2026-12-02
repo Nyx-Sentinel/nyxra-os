@@ -15,7 +15,20 @@ PART_TYPES = {
     "usr-x86-64-verity": "77FF5F63-E7B6-4633-ACF4-1565B864C0E6",
     "usr-x86-64-verity-sig": "E7BB33FB-06CF-4E81-8273-E543B413E2E2",
     "root-x86-64": "4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709",
+    "usr-arm64": "B0E01050-EE5F-4390-949A-9101B17104E9",
+    "usr-arm64-verity": "6E11A4E7-FBCA-4DED-B9E9-E1A512BB664E",
+    "usr-arm64-verity-sig": "C23CE4FF-44BD-4B00-B2D4-B41B3419E02A",
+    "root-arm64": "B921B045-1DF0-41C3-AF44-4C6F280D3FAE",
 }
+
+
+def part(kind: str, arch: str | None = None) -> str:
+    """Architecture-specific partition name, e.g. part("usr-verity") -> "usr-arm64-verity" on arm64."""
+    arch = arch or os.environ.get("NYXRA_ARCH", "x86-64")
+    if kind == "esp":
+        return "esp"
+    base, _, rest = kind.partition("-")
+    return f"{base}-{arch}" + (f"-{rest}" if rest else "")
 
 
 def partition_extent(image: Path, part_type: str) -> tuple[int, int]:

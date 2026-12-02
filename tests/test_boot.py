@@ -1,4 +1,5 @@
 """Task 1: the image boots, is branded from mkosi.env, and builds refuse to run without keys."""
+import pytest
 import subprocess
 from pathlib import Path
 
@@ -17,11 +18,13 @@ def read_env(path: Path) -> dict[str, str]:
     return env
 
 
+@pytest.mark.core
 def test_boots_to_shell(vm):
     _, out = vm.run("systemctl is-system-running --wait", check=False)
     assert out.strip().splitlines()[-1] in ("running", "degraded")
 
 
+@pytest.mark.core
 def test_os_release_branding(vm):
     _, out = vm.run(". /usr/lib/os-release; echo $ID:$NAME:$VERSION_ID")
     assert out.strip() == "nyxra:Nyxra OS:0.1"
@@ -83,8 +86,12 @@ def test_uki_is_built_locally_and_signed_with_our_key():
 
 
 def _cmdline(path: Path) -> list[str]:
+    """Kernel command-line words from a config file (for the test profile: plus its per-arch drop-ins)."""
+    paths = [path]
+    if path.parent.name == "test":
+        paths += sorted((REPO / "mkosi.conf.d").glob("20-test-console-*.conf"))
     words = []
-    for line in path.read_text().splitlines():
+    for line in (l for p in paths for l in p.read_text().splitlines()):
         if line.startswith("KernelCommandLine="):
             words += line.split("=", 1)[1].split()
     return words

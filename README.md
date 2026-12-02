@@ -32,8 +32,12 @@ Images built with `make build-test` log in as root automatically. Never publish 
 
 ## Try it
 
-Download the test image from the latest green **build** run and boot it on a Mac:
-[`docs/testing-on-mac.md`](docs/testing-on-mac.md).
+Download a test image from the latest green **build** run:
+
+- **VMware Fusion (Apple-chip Macs, ARM64):** [`docs/testing-on-fusion.md`](docs/testing-on-fusion.md)
+- **QEMU on a Mac (ARM64 fast, x86-64 emulated):** [`docs/testing-on-mac.md`](docs/testing-on-mac.md)
+
+Build for either architecture with `make build-test ARCH=x86-64` (default) or `ARCH=arm64`.
 
 ## Docs
 

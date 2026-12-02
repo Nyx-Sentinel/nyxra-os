@@ -1,4 +1,28 @@
 #!/bin/sh
-# Runs on the host after the image tree is complete ($BUILDROOT, $SRCDIR set by mkosi).
+# Runs on the host after the image tree is complete and before the UKI is assembled
+# ($BUILDROOT, $SRCDIR, $ARTIFACTDIR set by mkosi).
 set -eu
-exec "$SRCDIR/tools/factory-etc.sh" "$BUILDROOT"
+"$SRCDIR/tools/factory-etc.sh" "$BUILDROOT"
+# mkosi joins profile names with spaces ("test notpm"); accept commas too.
+P=" $(printf '%s' "${PROFILES:-}" | tr ',' ' ') "
+# CI-only notpm variant: unencrypted root (see mkosi.profiles/notpm/mkosi.conf).
+case "$P" in
+    *" notpm "*)
+        case "$P" in
+            *" test "*) ;;
+            *) echo "mkosi.finalize: the notpm profile requires the test profile" >&2; exit 1 ;;
+        esac
+        "$SRCDIR/tools/no-tpm-root.sh" "$BUILDROOT" ;;
+esac
+# Extra initrd that mkosi appends to its default one: Nyxra's initrd drop-ins.
+# Test images also get TPM diagnostics before the encrypted root is created.
+case "$P" in
+    *" test "*) DIAG=--test-diagnostics ;;
+    *)        DIAG= ;;
+esac
+case "$P" in
+    *" notpm "*) NOTPM=--no-tpm ;;
+    *)           NOTPM= ;;
+esac
+# shellcheck disable=SC2086
+python3 "$SRCDIR/tools/initrd-overlay.py" $DIAG $NOTPM "$ARTIFACTDIR/io.mkosi.initrd/50-nyxra.cpio"

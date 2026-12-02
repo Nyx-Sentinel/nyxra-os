@@ -14,17 +14,36 @@ concurrency:
 
 jobs:
   test:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    name: test (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    # arm64 runners have no KVM: boots are emulated (TCG), so that leg runs only the core boot tests.
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86-64
+            runner: ubuntu-24.04
+            suite: ""
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            # Debian's arm64 kernel has no tpm_tis and QEMU arm64 offers only a TIS TPM:
+            # boot the notpm variant and skip the tpm tests (Fusion covers TPM on arm64).
+            suite: "-m '(core or not vm) and not tpm'"
+    env:
+      NYXRA_ARCH: ${{ matrix.arch }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Enable KVM and user namespaces
+      - name: Enable KVM
+        if: matrix.arch == 'x86-64'
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Enable user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - name: Install dependencies
         run: |
@@ -38,17 +57,45 @@ jobs:
         run: python3 -m pytest tests/ -v -m "not vm"
 
       - name: Build test image
-        run: make build-test
+        run: make build-test ARCH=${{ matrix.arch }}
+
+      - name: Prepare Fusion bundle (disk + this build's Secure Boot certificate)
+        if: success() && matrix.arch == 'arm64'
+        run: |
+          mkdir -p fusion
+          cp --sparse=always mkosi.output/nyxra-test-arm64.raw fusion/nyxra-test-arm64.raw
+          # Room for the encrypted root that first boot creates, before conversion.
+          qemu-img resize -f raw fusion/nyxra-test-arm64.raw +8G
+          qemu-img convert -f raw -O vmdk -o subformat=monolithicSparse \
+            fusion/nyxra-test-arm64.raw fusion/nyxra-test-arm64.vmdk
+          rm fusion/nyxra-test-arm64.raw
+          # Same job, same throwaway keys that signed this image.
+          openssl x509 -in keys/db.crt -outform DER -out fusion/nyxra-secureboot.der
+          cp mkosi.output/nyxra-test-arm64.raw fusion/
+
+      - name: Upload test image for Fusion (TEST ONLY - dev keys, root autologin)
+        if: success() && matrix.arch == 'arm64'
+        uses: actions/upload-artifact@v4
+        with:
+          name: nyxra-TEST-ONLY-image-arm64
+          path: fusion/
+          retention-days: 7
+          compression-level: 6
+
+      - name: Build notpm test image (arm64 CI only - unencrypted root)
+        if: matrix.arch == 'arm64'
+        run: make build-test-notpm ARCH=${{ matrix.arch }}
 
       - name: Boot tests
         env:
           NYXRA_LOG_DIR: ${{ runner.temp }}/console-logs
+          NYXRA_TEST_IMAGE: ${{ matrix.arch == 'arm64' && 'mkosi.output/nyxra-test-notpm-arm64.raw' || '' }}
         run: |
           mkdir -p "$NYXRA_LOG_DIR"
-          python3 -m pytest tests/ -v --junitxml=report.xml
+          python3 -m pytest tests/ -v ${{ matrix.suite }} --junitxml=report.xml
 
       - name: Upload test image (TEST ONLY - dev keys, root autologin)
-        if: success()
+        if: success() && matrix.arch == 'x86-64'
         uses: actions/upload-artifact@v4
         with:
           name: nyxra-TEST-ONLY-image
@@ -60,7 +107,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: test-report
+          name: test-report-${{ matrix.arch }}
           path: |
             report.xml
             ${{ runner.temp }}/console-logs/

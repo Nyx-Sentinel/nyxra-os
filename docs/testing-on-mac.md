@@ -1,8 +1,12 @@
 # Try Nyxra OS on a Mac
 
-The x86 test image runs on Apple-chip Macs by **emulating** an Intel PC. It works, but it's
-slow: the first boot takes a few minutes. An ARM64 build for full speed in VMware Fusion is
-on the roadmap.
+Two ways to run Nyxra on an Apple-chip Mac:
+
+- **ARM64 image, full speed:** in **VMware Fusion** with Secure Boot and TPM, see
+  [`testing-on-fusion.md`](testing-on-fusion.md), or with the script below
+  (`nyxra-test-arm64.raw` from the **nyxra-TEST-ONLY-image-arm64** download). The script uses
+  Apple's hypervisor; Secure Boot depends on Homebrew's firmware, and Fusion is the sure way.
+- **x86-64 image, emulated:** works, but slow. The first boot takes a few minutes.
 
 > **Test image only.** It uses throwaway development keys and logs in as root automatically.
 > Use it to try Nyxra, never for real data.
@@ -18,7 +22,8 @@ on the roadmap.
 ```sh
 brew install qemu swtpm                                   # once
 cd ~/Documents/nyxra-os && git pull                       # get tools/run-mac.sh
-tools/run-mac.sh ~/Downloads/nyxra-test.raw
+tools/run-mac.sh ~/Downloads/nyxra-test-arm64.raw            # ARM64, fast
+tools/run-mac.sh ~/Downloads/nyxra-test.raw                  # x86-64, slow
 ```
 
 - **First boot:** Nyxra enrolls its Secure Boot keys and reboots once by itself, then creates
