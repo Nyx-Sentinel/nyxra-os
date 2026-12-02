@@ -51,8 +51,30 @@ def test_finalize_writes_the_overlay_into_the_artifact_dir():
     assert "factory-etc.sh" in script
 
 
+def _cmdline_waits(*args):
+    import re, shutil
+    mkosi = shutil.which("mkosi") or str(Path.home() / ".local/bin/mkosi")
+    if not Path(mkosi).exists():
+        import pytest
+        pytest.skip("mkosi not installed here")
+    out = subprocess.run([mkosi, *args, "summary"], cwd=REPO, capture_output=True, text=True).stdout
+    return re.findall(r"systemd\.tpm2_wait=(\d)", out)
+
+
 def test_arm_waits_for_the_tpm_device():
-    assert "systemd.tpm2_wait=1" in (REPO / "mkosi.conf.d/10-arm64.conf").read_text()
+    """Release and Fusion test images on arm64 wait for the TPM."""
+    assert _cmdline_waits("--architecture=arm64") == ["1"]
+    assert _cmdline_waits("--profile", "test", "--architecture=arm64") == ["1"]
+
+
+def test_arm_notpm_never_asks_to_wait():
+    """CI run #31: with both =1 and a later =0 on the command line, boot still waited 90 s for
+    /dev/tpmrm0. The notpm image must not carry =1 at all."""
+    assert _cmdline_waits("--profile", "test,notpm", "--architecture=arm64") == ["0"]
+
+
+def test_x86_has_no_tpm_wait_setting():
+    assert _cmdline_waits("--architecture=x86-64") == []
 
 
 DIAG = "usr/lib/systemd/system/nyxra-tpm-diag.service"
