@@ -204,3 +204,28 @@ def test_emergency_mode_fails_fast_instead_of_waiting_the_full_timeout(tmp_path)
     start = time.monotonic()
     assert not vm_mod.reached_shell(v)          # default: the VM's full (long) timeout
     assert time.monotonic() - start < 60
+
+
+def test_failed_boot_report_lists_failed_units(tmp_path):
+    """A failed boot names the units that failed or are still waiting, even when the journal tail
+    doesn't show why emergency mode was entered."""
+    script = tmp_path / "fake-emergency"
+    script.write_text(
+        "#!/bin/sh\n"
+        "echo 'Press Enter for system maintenance'\n"
+        "read _\n"
+        "exec env PS1='sh-5.2# ' sh -i\n"
+    )
+    script.chmod(0o755)
+    stubs = {"journalctl": "", "dmesg": "", "lsmod": "", "modprobe": "",
+             "systemctl": "dev-tpmrm0.device loaded failed failed /dev/tpmrm0"}
+    for name, out in stubs.items():
+        f = tmp_path / name
+        f.write_text(f"#!/bin/sh\necho '{out}'\n")
+        f.chmod(0o755)
+    env = dict(os.environ, TERM="dumb", PATH=f"{tmp_path}:{os.environ['PATH']}")
+    child = pexpect.spawn(str(script), env=env, encoding="utf-8", timeout=20)
+    child.logfile_read = vm_mod._Log(tmp_path / "console.log")
+    v = vm_mod.VM(child, Path("/dev/null"), timeout=3)
+    assert not vm_mod.reached_shell(v, timeout=3)
+    assert "dev-tpmrm0.device loaded failed failed" in v.console_log

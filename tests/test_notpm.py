@@ -148,3 +148,19 @@ def test_finalize_test_notpm_still_gets_diagnostics(tmp_path):
     rc, _ = _run_finalize(tmp_path, "test notpm")
     data = (tmp_path / "art/io.mkosi.initrd/50-nyxra.cpio").read_bytes()
     assert rc == 0 and b"nyxra-tpm-diag.service" in data
+
+
+def test_notpm_does_not_wait_for_a_tpm():
+    """arm64 sets systemd.tpm2_wait=1; with no TPM that wait times out (~90 s) and the boot ends in
+    emergency mode right after first-boot partitioning. The notpm profile must switch it off, and
+    its setting must come last on the command line (systemd uses the last value)."""
+    import shutil
+    conf = (REPO / "mkosi.profiles/notpm/mkosi.conf").read_text()
+    assert re.search(r"^KernelCommandLine=.*\bsystemd\.tpm2_wait=0\b", conf, re.M)
+    mkosi = shutil.which("mkosi") or str(Path.home() / ".local/bin/mkosi")
+    if not Path(mkosi).exists():
+        pytest.skip("mkosi not installed here")
+    out = subprocess.run([mkosi, "--profile", "test,notpm", "--architecture=arm64", "summary"],
+                         cwd=REPO, capture_output=True, text=True).stdout
+    waits = re.findall(r"systemd\.tpm2_wait=(\d)", out)
+    assert waits and waits[-1] == "0", waits

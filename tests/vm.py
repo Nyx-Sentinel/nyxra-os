@@ -204,7 +204,8 @@ def collect_emergency_journal(vm: VM) -> None:
         vm.child.expect("__JOURNAL_END__\r?\n", timeout=60)
         # What the kernel saw of the TPM, and whether loading the driver by hand makes it appear.
         vm.child.sendline(
-            "echo __DIAG_TPM__; cat /proc/cmdline; ls -l /dev/tpm* /sys/class/tpm 2>&1; "
+            "echo __DIAG_TPM__; systemctl --failed --no-pager --no-legend 2>&1; "
+            "systemctl list-jobs --no-pager --no-legend 2>&1; cat /proc/cmdline; ls -l /dev/tpm* /sys/class/tpm 2>&1; "
             "ls /sys/firmware/acpi/tables 2>&1 | tr '\\n' ' '; echo; "
             "lsmod 2>&1 | grep -i tpm; dmesg 2>&1 | grep -iE 'tpm|tcg|MSFT0101' | tail -n 40; "
             "modprobe -v tpm_tis 2>&1; sleep 3; ls -l /dev/tpm* 2>&1; dmesg 2>&1 | grep -i tpm | tail -n 5; "
